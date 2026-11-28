@@ -5,44 +5,48 @@
     "start_date": "13:14 28.11.2026",
     "end_date": "01:12 29.11.2026",
     "outage_type": "2",
-    "update_timestamp": "23:07 28.11.2026"
+    "update_timestamp": "00:05 29.11.2026"
   },
   "end_date_history": [
     "01:12 29.11.2026"
   ],
   "schedules": {
-    "2026-11-28": {
-      "date_iso": "2026-11-28",
-      "date_label": "28.11.2026",
+    "2026-11-29": {
+      "date_iso": "2026-11-29",
+      "date_label": "29.11.2026",
       "intervals": [
         [
           "00:00",
-          "01:30"
+          "03:30"
         ],
         [
-          "04:00",
-          "10:30"
+          "05:00",
+          "09:30"
         ],
         [
-          "13:00",
-          "19:30"
+          "11:00",
+          "15:30"
         ],
         [
-          "22:00",
+          "17:00",
+          "21:30"
+        ],
+        [
+          "23:00",
           "24:00"
         ]
       ],
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-11-28T23:16:55.322099+02:00",
+  "last_successful_check": "2026-11-29T00:12:35.765206+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [
     "2026-11-28 00:00",
     "2026-11-28 13:00",
     "2026-11-28 22:00"
   ],
-  "fact_update": "27.11.2026 21:56",
+  "fact_update": "28.11.2026 23:36",
   "schedule_source": "DTEK AJAX getHomeNum",
-  "last_tg_update_id": 416484878
+  "last_tg_update_id": 416484880
 }
