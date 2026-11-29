@@ -1,16 +1,13 @@
 {
   "banner": {
-    "active": true,
-    "reason": "Екстренні відключення (Аварійне без застосування графіку погодинних відключень)",
-    "start_date": "05:28 29.11.2026",
-    "end_date": "13:26 29.11.2026",
-    "outage_type": "2",
-    "update_timestamp": "09:33 29.11.2026"
+    "active": false,
+    "reason": "Відсутня електроенергія",
+    "start_date": "",
+    "end_date": "",
+    "outage_type": "",
+    "update_timestamp": "10:34 29.11.2026"
   },
-  "end_date_history": [
-    "09:26 29.11.2026",
-    "13:26 29.11.2026"
-  ],
+  "end_date_history": [],
   "schedules": {
     "2026-11-29": {
       "date_iso": "2026-11-29",
@@ -40,10 +37,11 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-11-29T09:44:47.617341+02:00",
+  "last_successful_check": "2026-11-29T10:37:24.438693+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [
-    "2026-11-29 05:00"
+    "2026-11-29 05:00",
+    "2026-11-29 11:00"
   ],
   "fact_update": "28.11.2026 23:36",
   "schedule_source": "DTEK AJAX getHomeNum",
