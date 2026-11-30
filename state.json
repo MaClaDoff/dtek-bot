@@ -1,15 +1,13 @@
 {
   "banner": {
-    "active": true,
-    "reason": "Екстренні відключення (Аварійне без застосування графіку погодинних відключень)",
-    "start_date": "07:16 30.11.2026",
-    "end_date": "11:14 30.11.2026",
-    "outage_type": "2",
-    "update_timestamp": "10:35 30.11.2026"
+    "active": false,
+    "reason": "Відсутня електроенергія",
+    "start_date": "",
+    "end_date": "",
+    "outage_type": "",
+    "update_timestamp": "11:48 30.11.2026"
   },
-  "end_date_history": [
-    "11:14 30.11.2026"
-  ],
+  "end_date_history": [],
   "schedules": {
     "2026-11-30": {
       "date_iso": "2026-11-30",
@@ -31,7 +29,7 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-11-30T10:37:53.228491+02:00",
+  "last_successful_check": "2026-11-30T11:58:55.858127+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [
     "2026-11-30 07:00"
