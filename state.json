@@ -1,42 +1,48 @@
 {
   "banner": {
-    "active": false,
-    "reason": "Відсутня електроенергія",
-    "start_date": "",
-    "end_date": "",
-    "outage_type": "",
-    "update_timestamp": "18:35 01.12.2026"
+    "active": true,
+    "reason": "Екстренні відключення (Аварійне без застосування графіку погодинних відключень)",
+    "start_date": "19:19 01.12.2026",
+    "end_date": "03:17 02.12.2026",
+    "outage_type": "2",
+    "update_timestamp": "00:20 02.12.2026"
   },
-  "end_date_history": [],
+  "end_date_history": [
+    "03:17 02.12.2026"
+  ],
   "schedules": {
-    "2026-12-01": {
-      "date_iso": "2026-12-01",
-      "date_label": "01.12.2026",
+    "2026-12-02": {
+      "date_iso": "2026-12-02",
+      "date_label": "02.12.2026",
       "intervals": [
         [
-          "01:00",
-          "07:30"
+          "00:00",
+          "01:30"
         ],
         [
-          "10:00",
-          "16:30"
+          "04:00",
+          "10:30"
         ],
         [
-          "19:00",
+          "13:00",
+          "19:30"
+        ],
+        [
+          "22:00",
           "24:00"
         ]
       ],
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-01T18:43:28.707038+02:00",
+  "last_successful_check": "2026-12-02T00:30:51.987629+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [
     "2026-12-01 01:00",
     "2026-12-01 10:00",
     "2026-12-01 19:00"
   ],
-  "fact_update": "01.12.2026 09:00",
+  "fact_update": "01.12.2026 21:18",
   "schedule_source": "DTEK AJAX getHomeNum",
-  "last_tg_update_id": 416484881
+  "last_tg_update_id": 416484882
 }
