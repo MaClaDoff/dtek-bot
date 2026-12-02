@@ -5,7 +5,7 @@
     "start_date": "",
     "end_date": "",
     "outage_type": "",
-    "update_timestamp": "23:34 02.12.2026"
+    "update_timestamp": "01:32 03.12.2026"
   },
   "end_date_history": [],
   "schedules": {
@@ -29,7 +29,7 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-02T23:40:17.982489+02:00",
+  "last_successful_check": "2026-12-03T01:32:27.164979+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [],
   "fact_update": "02.12.2026 15:23",
