@@ -1,13 +1,15 @@
 {
   "banner": {
-    "active": false,
-    "reason": "Відсутня електроенергія",
-    "start_date": "",
-    "end_date": "",
-    "outage_type": "",
-    "update_timestamp": "15:50 03.12.2026"
+    "active": true,
+    "reason": "Стабілізаційне відключення (Згідно графіку погодинних відключень)",
+    "start_date": "16:20 03.12.2026",
+    "end_date": "22:30 03.12.2026",
+    "outage_type": "2",
+    "update_timestamp": "18:21 03.12.2026"
   },
-  "end_date_history": [],
+  "end_date_history": [
+    "22:30 03.12.2026"
+  ],
   "schedules": {
     "2026-12-03": {
       "date_iso": "2026-12-03",
@@ -29,10 +31,10 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-03T15:59:33.742612+02:00",
+  "last_successful_check": "2026-12-03T18:26:21.130723+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [],
-  "fact_update": "03.12.2026 12:17",
+  "fact_update": "03.12.2026 16:57",
   "schedule_source": "DTEK AJAX getHomeNum",
   "last_tg_update_id": 416484884
 }
