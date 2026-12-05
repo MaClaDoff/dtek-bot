@@ -1,15 +1,13 @@
 {
   "banner": {
-    "active": true,
-    "reason": "Стабілізаційне відключення (Згідно графіку погодинних відключень)",
-    "start_date": "13:07 05.12.2026",
-    "end_date": "19:30 05.12.2026",
-    "outage_type": "2",
-    "update_timestamp": "18:51 05.12.2026"
+    "active": false,
+    "reason": "Відсутня електроенергія",
+    "start_date": "",
+    "end_date": "",
+    "outage_type": "",
+    "update_timestamp": "19:51 05.12.2026"
   },
-  "end_date_history": [
-    "19:30 05.12.2026"
-  ],
+  "end_date_history": [],
   "schedules": {
     "2026-12-05": {
       "date_iso": "2026-12-05",
@@ -35,7 +33,7 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-05T19:02:04.337027+02:00",
+  "last_successful_check": "2026-12-05T19:55:05.532330+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [
     "2026-12-05 13:00"
