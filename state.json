@@ -5,35 +5,12 @@
     "start_date": "22:17 09.12.2026",
     "end_date": "01:04 10.12.2026",
     "outage_type": "2",
-    "update_timestamp": "23:49 09.12.2026"
+    "update_timestamp": "00:50 10.12.2026"
   },
   "end_date_history": [
     "01:04 10.12.2026"
   ],
   "schedules": {
-    "2026-12-09": {
-      "date_iso": "2026-12-09",
-      "date_label": "09.12.2026",
-      "intervals": [
-        [
-          "00:00",
-          "01:30"
-        ],
-        [
-          "04:00",
-          "10:30"
-        ],
-        [
-          "13:00",
-          "19:30"
-        ],
-        [
-          "22:00",
-          "24:00"
-        ]
-      ],
-      "possible_intervals": []
-    },
     "2026-12-10": {
       "date_iso": "2026-12-10",
       "date_label": "10.12.2026",
@@ -54,7 +31,7 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-09T23:56:43.915073+02:00",
+  "last_successful_check": "2026-12-10T00:59:04.802074+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [
     "2026-12-09 00:00",
