@@ -1,31 +1,17 @@
 {
   "banner": {
     "active": true,
-    "reason": "Стабілізаційне відключення (Згідно графіку погодинних відключень)",
+    "reason": "Аварійні ремонтні роботи",
     "start_date": "19:10 11.12.2026",
-    "end_date": "00:00 12.12.2026",
+    "end_date": "04:00 12.12.2026",
     "outage_type": "2",
-    "update_timestamp": "23:34 11.12.2026"
+    "update_timestamp": "00:32 12.12.2026"
   },
   "end_date_history": [
-    "00:00 12.12.2026"
+    "00:00 12.12.2026",
+    "04:00 12.12.2026"
   ],
   "schedules": {
-    "2026-12-11": {
-      "date_iso": "2026-12-11",
-      "date_label": "11.12.2026",
-      "intervals": [
-        [
-          "10:00",
-          "16:30"
-        ],
-        [
-          "19:00",
-          "24:00"
-        ]
-      ],
-      "possible_intervals": []
-    },
     "2026-12-12": {
       "date_iso": "2026-12-12",
       "date_label": "12.12.2026",
@@ -50,7 +36,7 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-11T23:45:16.915520+02:00",
+  "last_successful_check": "2026-12-12T00:46:00.987661+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [],
   "fact_update": "11.12.2026 22:29",
