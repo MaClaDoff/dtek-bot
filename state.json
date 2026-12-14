@@ -1,16 +1,13 @@
 {
   "banner": {
-    "active": true,
-    "reason": "Аварійні ремонтні роботи",
-    "start_date": "07:04 14.12.2026",
-    "end_date": "15:02 14.12.2026",
-    "outage_type": "2",
-    "update_timestamp": "13:22 14.12.2026"
+    "active": false,
+    "reason": "Відсутня електроенергія",
+    "start_date": "",
+    "end_date": "",
+    "outage_type": "",
+    "update_timestamp": "15:04 14.12.2026"
   },
-  "end_date_history": [
-    "11:02 14.12.2026",
-    "15:02 14.12.2026"
-  ],
+  "end_date_history": [],
   "schedules": {
     "2026-12-14": {
       "date_iso": "2026-12-14",
@@ -32,13 +29,13 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-14T13:29:28.132558+02:00",
+  "last_successful_check": "2026-12-14T15:14:08.354671+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [
     "2026-12-14 00:00",
     "2026-12-14 07:00"
   ],
-  "fact_update": "14.12.2026 09:06",
+  "fact_update": "14.12.2026 15:02",
   "schedule_source": "DTEK AJAX getHomeNum",
   "last_tg_update_id": 416484884
 }
