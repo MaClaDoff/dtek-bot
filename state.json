@@ -1,13 +1,15 @@
 {
   "banner": {
-    "active": false,
-    "reason": "Відсутня електроенергія",
-    "start_date": "",
-    "end_date": "",
-    "outage_type": "",
-    "update_timestamp": "04:17 16.12.2026"
+    "active": true,
+    "reason": "Аварійні ремонтні роботи",
+    "start_date": "04:11 16.12.2026",
+    "end_date": "08:08 16.12.2026",
+    "outage_type": "2",
+    "update_timestamp": "05:03 16.12.2026"
   },
-  "end_date_history": [],
+  "end_date_history": [
+    "08:08 16.12.2026"
+  ],
   "schedules": {
     "2026-12-16": {
       "date_iso": "2026-12-16",
@@ -33,7 +35,7 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-16T04:25:03.933376+02:00",
+  "last_successful_check": "2026-12-16T05:03:29.688119+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [
     "2026-12-16 04:00"
