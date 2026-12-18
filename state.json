@@ -5,7 +5,7 @@
     "start_date": "",
     "end_date": "",
     "outage_type": "",
-    "update_timestamp": "08:49 18.12.2026"
+    "update_timestamp": "10:06 18.12.2026"
   },
   "end_date_history": [],
   "schedules": {
@@ -15,24 +15,26 @@
       "intervals": [
         [
           "02:30",
-          "10:00"
+          "09:30"
         ],
         [
-          "13:00",
-          "20:30"
+          "10:30",
+          "15:30"
         ],
         [
-          "23:30",
-          "24:00"
+          "17:30",
+          "23:00"
         ]
       ],
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-18T09:03:34.585963+02:00",
+  "last_successful_check": "2026-12-18T10:10:09.024615+02:00",
   "group_id": "GPV17.1",
-  "notified_warnings": [],
-  "fact_update": "17.12.2026 22:46",
+  "notified_warnings": [
+    "2026-12-18 10:30"
+  ],
+  "fact_update": "18.12.2026 09:55",
   "schedule_source": "DTEK AJAX getHomeNum",
   "last_tg_update_id": 416484884
 }
