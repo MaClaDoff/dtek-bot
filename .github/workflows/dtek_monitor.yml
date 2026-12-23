@@ -1,111 +1,69 @@
-name: DTEK Dnipro Outage Monitor
+name: DTEK Monitor v2.0 (Cloudflare)
 
 on:
-  schedule:
-    - cron: '*/15 * * * *'
-  workflow_dispatch:
-    inputs:
-      force_notify:
-        description: 'Примусово надіслати актуальний статус і графік у Telegram'
-        required: false
-        default: false
-        type: boolean
+  # Запускается умным расписанием из Cloudflare Worker (раз в 30 мин,
+  # или раз в 15 мин при аварии / за < 60 мин до слота ГПВ)
   repository_dispatch:
     types: [check-dtek]
+  # Ручной запуск из вкладки Actions в GitHub для проверки
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: dtek-monitor-run
   cancel-in-progress: false
 
-permissions:
-  contents: write
-
 jobs:
-  check-dtek:
+  monitor:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
-      - name: Checkout repository
+      - name: Checkout main branch
         uses: actions/checkout@v4
 
-      - name: Load previous state
-        run: |
-          mkdir -p state
-          if git ls-remote --exit-code --heads origin bot-state >/dev/null 2>&1; then
-            git fetch origin bot-state
-            git show origin/bot-state:state.json > state/state.json 2>/dev/null || echo "{}" > state/state.json
-          else
-            echo "{}" > state/state.json
-          fi
+      - name: Checkout bot-state backup branch
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: bot-state
+          path: bot-state
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
-      - name: Install Python dependencies
+      - name: Install Python dependencies and Chromium
         run: |
-          pip install --upgrade playwright requests tzdata
-          echo "PW_VER=$(playwright --version | awk '{print $2}')" >> "$GITHUB_ENV"
-
-      - name: Cache Playwright Chromium
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-ubuntu2404-${{ env.PW_VER }}
-
-      - name: Install Chromium browser
-        run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
-            playwright install chromium
-          fi
+          python3 -m pip install --upgrade pip
+          pip install requests playwright tzdata
+          playwright install chromium
           playwright install-deps chromium
 
-      - name: Run DTEK monitor
+      - name: Run DTEK parser (dtek_monitor.d10)
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          DTEK_CITY: ${{ secrets.DTEK_CITY }}
-          DTEK_STREET: ${{ secrets.DTEK_STREET }}
-          DTEK_HOUSE: ${{ secrets.DTEK_HOUSE }}
-          STATE_FILE: state/state.json
-          FORCE_NOTIFY: ${{ github.event.inputs.force_notify || 'false' }}
-          TUYA_API_REGION: ${{ secrets.TUYA_API_REGION }}
-          TUYA_ACCESS_ID: ${{ secrets.TUYA_ACCESS_ID }}
-          TUYA_ACCESS_SECRET: ${{ secrets.TUYA_ACCESS_SECRET }}
-          TUYA_DEVICE_ID: ${{ secrets.TUYA_DEVICE_ID }}
+          STATE_FILE: bot-state/state.json
+          CLOUDFLARE_WORKER_URL: https://d10-svitlo.st-pt.workers.dev
+          CLOUDFLARE_INGEST_SECRET: ${{ secrets.CLOUDFLARE_INGEST_SECRET }}
+        run: python3 dtek_monitor.d10
+
+      - name: Commit backup state.json to bot-state branch
         run: |
-          if [ -f dtek_monitor.d10 ]; then
-            python dtek_monitor.d10
+          if [ -d "bot-state/.git" ]; then
+            cd bot-state
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add state.json
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: update DTEK backup state [skip ci]"
+              git pull --rebase origin bot-state || true
+              git push origin bot-state
+            else
+              echo "No changes in state.json"
+            fi
           else
-            python dtek_monitor.py
-          fi
-
-      - name: Save updated state
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          [ -f state/state.json ] || echo "{}" > state/state.json
-
-          WORKTREE_DIR=$(mktemp -d)
-          if git ls-remote --exit-code --heads origin bot-state >/dev/null 2>&1; then
-            git fetch origin bot-state
-            git worktree add "$WORKTREE_DIR" origin/bot-state
-            git -C "$WORKTREE_DIR" checkout -B bot-state
-          else
-            git worktree add --orphan -b bot-state "$WORKTREE_DIR"
-          fi
-
-          cp state/state.json "$WORKTREE_DIR/state.json"
-
-          cd "$WORKTREE_DIR"
-          git add state.json
-          if [ -n "$(git status --porcelain)" ]; then
-            git commit -m "chore: update dtek state"
-            git push origin bot-state
-          else
-            echo "State unchanged, skipping commit."
+            echo "bot-state checkout skipped, skipping push"
           fi
