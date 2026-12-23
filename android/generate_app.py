@@ -23,9 +23,12 @@ Package: ua.dnipro.d10svitlo
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+# Генерируем Android-проект в <корень_репозитория>/android_build (как ожидает build_android_apk.yml)
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BASE_DIR = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (REPO_ROOT / "android_build")
 
 FILES: dict[str, str] = {}
 
@@ -45,6 +48,9 @@ FILES["settings.gradle.kts"] = """pluginManagement {
         maven {
             url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
         }
+        maven {
+            url = uri("https://maven-central-eu.storage-download.googleapis.com/maven2/")
+        }
         google()
         mavenCentral()
         gradlePluginPortal()
@@ -57,6 +63,9 @@ dependencyResolutionManagement {
         maven {
             url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
         }
+        maven {
+            url = uri("https://maven-central-eu.storage-download.googleapis.com/maven2/")
+        }
         google()
         mavenCentral()
     }
@@ -67,8 +76,8 @@ include(":app")
 """
 
 FILES["build.gradle.kts"] = """plugins {
-    id("com.android.application") version "8.2.2" apply false
-    id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+    id("com.android.application") version "8.5.2" apply false
+    id("org.jetbrains.kotlin.android") version "1.9.24" apply false
 }
 """
 
@@ -96,6 +105,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
