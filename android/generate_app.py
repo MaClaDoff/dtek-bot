@@ -1908,8 +1908,8 @@ object ScheduleHelper {
 
     fun extractShortTime(rawEnd: String): String {
         if (rawEnd.isBlank()) return ""
-        val regex = Regex("""(\\d{1,2}:\\d{2})""")
-        return regex.find(rawEnd)?.groupValues?.get(1) ?: rawEnd
+        val regex = Regex("[0-9]{1,2}:[0-9]{2}")
+        return regex.find(rawEnd)?.value ?: rawEnd
     }
 }
 """
