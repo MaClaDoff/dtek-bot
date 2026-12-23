@@ -3,12 +3,13 @@
     "active": true,
     "reason": "Аварійні ремонтні роботи",
     "start_date": "22:08 22.12.2026",
-    "end_date": "02:06 23.12.2026",
+    "end_date": "06:06 23.12.2026",
     "outage_type": "2",
-    "update_timestamp": "01:48 23.12.2026"
+    "update_timestamp": "02:34 23.12.2026"
   },
   "end_date_history": [
-    "02:06 23.12.2026"
+    "02:06 23.12.2026",
+    "06:06 23.12.2026"
   ],
   "schedules": {
     "2026-12-23": {
@@ -31,7 +32,7 @@
       "possible_intervals": []
     }
   },
-  "last_successful_check": "2026-12-23T01:59:03.813459+02:00",
+  "last_successful_check": "2026-12-23T02:43:54.952572+02:00",
   "group_id": "GPV17.1",
   "notified_warnings": [
     "2026-12-22 01:00",
