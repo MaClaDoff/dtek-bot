@@ -1,544 +1,403 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-DTEK Dnipro Outage Monitor v1.2 (Serverless / GitHub Actions)
--------------------------------------------------------------
-Моніторинг аварійних, екстрених та планових відключень (ГПВ)
-на сайті https://www.dtek-dnem.com.ua/ua/shutdowns
-зі сповіщеннями в Telegram (повністю українською мовою) та
-експортом даних у state.json для Android-додатку «Д10 Світло».
+Д10 Світло v2.0 — Парсер ДТЭК Днепр (dtek_monitor.d10)
+Работает на GitHub Actions (ubuntu-24.04 + Playwright Chromium).
 
-Нове у v1.2:
-  - Коректне розрізнення стабілізаційних (планових) та аварійних відключень
-    навіть коли ДТЕК передає outage_type="2" для ГПВ.
-  - Примусова відправка актуального статусу і графіка (FORCE_NOTIFY=true).
-  - Обробка вхідних команд /start та /status (getUpdates): коли новий
-    користувач запускає бота або хтось пише /status — бот надсилає актуальний
-    статус та графіки (без збереження чужих Chat ID у публічний state.json).
+Что делает v2.0:
+1. Открывает https://www.dtek-dnem.com.ua/ua/shutdowns через Playwright Chromium,
+   ждёт прохождения Imperva WAF и извлекает CSRF-токен + window.DisconSchedule.
+2. Вызывает AJAX getHomeNum с updateFact='01.01.2000 00:00' для адреса
+   м. Дніпро, пров. Добровольців, 10 (Черга GPV17.1).
+3. Корректно отличает стабилизационные ГПВ от аварий даже при type="2".
+4. Имеет резервы: window.DisconSchedule -> HTML regex -> зеркало
+   Baskerville42/outage-data-ua/main/data/dnipro.json.
+5. Ведёт историю последних 20 событий и сохраняет бэкап в bot-state/state.json.
+6. Отправляет единый снимок в Cloudflare Worker (POST /api/dtek-ingest).
+   Прямые запросы к Telegram API (sendMessage / getUpdates) полностью удалены —
+   рассылкой, вебхуком и автоудалением занимается Cloudflare Worker + D1.
 """
 
 from __future__ import annotations
 
-import html
 import json
-import logging
 import os
 import re
 import sys
 import time
-from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import requests
 from playwright.sync_api import sync_playwright
 
-# ==============================================================================
-# 1. НАЛАШТУВАННЯ
-# ==============================================================================
-
+# ---------------------------------------------------------------------------
+# Конфигурация адреса и очереди
+# ---------------------------------------------------------------------------
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 
-DTEK_BASE_URL = "https://www.dtek-dnem.com.ua"
-DTEK_SHUTDOWNS_URL = f"{DTEK_BASE_URL}/ua/shutdowns"
-MIRROR_DNIPRO_URL = (
-    "https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/dnipro.json"
+DTEK_URL = "https://www.dtek-dnem.com.ua/ua/shutdowns"
+DTEK_AJAX_URL = "https://www.dtek-dnem.com.ua/ua/ajax"
+MIRROR_URL = "https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/dnipro.json"
+
+CITY_NAME = "м. Дніпро"
+STREET_NAME = "пров. Добровольців"
+HOUSE_NUM = "10"
+ADDRESS_FULL = f"{CITY_NAME}, {STREET_NAME}, {HOUSE_NUM}"
+QUEUE_CODE = "GPV17.1"
+QUEUE_LABEL = "Черга 17.1"
+
+STATE_FILE = Path(os.environ.get("STATE_FILE", "bot-state/state.json"))
+CLOUDFLARE_WORKER_URL = os.environ.get(
+    "CLOUDFLARE_WORKER_URL", "https://d10-svitlo.st-pt.workers.dev"
+).strip().rstrip("/")
+CLOUDFLARE_INGEST_SECRET = os.environ.get("CLOUDFLARE_INGEST_SECRET", "").strip()
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
 )
 
-DTEK_CITY = (os.getenv("DTEK_CITY") or "м. Дніпро").strip()
-DTEK_STREET = (os.getenv("DTEK_STREET") or "пров. Добровольців").strip()
-DTEK_HOUSE = (os.getenv("DTEK_HOUSE") or "10").strip()
 
-TELEGRAM_BOT_TOKEN = (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
-TELEGRAM_CHAT_ID = (os.getenv("TELEGRAM_CHAT_ID") or "").strip()
-
-FORCE_NOTIFY = (os.getenv("FORCE_NOTIFY") or "").strip().lower() in ("true", "1", "yes")
-
-QUIET_HOURS_START = int(os.getenv("QUIET_HOURS_START") or "23")
-QUIET_HOURS_END = int(os.getenv("QUIET_HOURS_END") or "7")
-
-PRE_OUTAGE_WARN_MIN_MINUTES = 5
-PRE_OUTAGE_WARN_MAX_MINUTES = 35
-
-STATE_FILE = Path(os.getenv("STATE_FILE") or "state/state.json")
-MAX_FETCH_RETRIES = 3
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-)
-logger = logging.getLogger("dtek_monitor")
-
-
-# ==============================================================================
-# 2. ЗАДІЛ НА МАЙБУТНЄ: ПІДКЛЮЧЕННЯ РОЗУМНОЇ РОЗЕТКИ TUYA
-# ==============================================================================
-
-@dataclass
-class PhysicalPowerStatus:
-    enabled: bool = False
-    is_power_on: Optional[bool] = None
-    checked_at: Optional[str] = None
-    source: str = "Tuya Smart Plug"
-
-
-class TuyaPowerSensor:
-    def __init__(self) -> None:
-        self.access_id = (os.getenv("TUYA_ACCESS_ID") or "").strip()
-        self.access_secret = (os.getenv("TUYA_ACCESS_SECRET") or "").strip()
-        self.device_id = (os.getenv("TUYA_DEVICE_ID") or "").strip()
-        self.api_region = (os.getenv("TUYA_API_REGION") or "eu").strip()
-
-    @property
-    def is_configured(self) -> bool:
-        return bool(self.access_id and self.access_secret and self.device_id)
-
-    def check_power(self) -> PhysicalPowerStatus:
-        if not self.is_configured:
-            return PhysicalPowerStatus(enabled=False)
-        logger.info("Tuya secrets знайдено, але інтеграція ще в режимі заглушки.")
-        return PhysicalPowerStatus(enabled=False)
-
-
-# ==============================================================================
-# 3. ДОПОМІЖНІ ФУНКЦІЇ ДАТИ/ЧАСУ ТА ФОРМАТУВАННЯ
-# ==============================================================================
-
+# ---------------------------------------------------------------------------
+# Вспомогательные функции времени и форматирования
+# ---------------------------------------------------------------------------
 def now_kyiv() -> datetime:
     return datetime.now(KYIV_TZ)
 
 
-def is_quiet_hours(dt: Optional[datetime] = None) -> bool:
-    current = dt or now_kyiv()
-    hour = current.hour
-    if QUIET_HOURS_START > QUIET_HOURS_END:
-        return hour >= QUIET_HOURS_START or hour < QUIET_HOURS_END
-    return QUIET_HOURS_START <= hour < QUIET_HOURS_END
+def ts_ms(dt: Optional[datetime] = None) -> int:
+    return int((dt or now_kyiv()).timestamp() * 1000)
 
 
-def clean_text(value: Any) -> str:
-    if value is None:
-        return ""
-    return re.sub(r"\s+", " ", str(value)).strip()
+def fmt_dt_short(dt: datetime) -> str:
+    return dt.strftime("%d.%m %H:%M")
 
 
-def parse_dtek_datetime(raw: str) -> Optional[datetime]:
-    text = clean_text(raw)
-    if not text:
-        return None
-    text = re.sub(r"^до\s+", "", text, flags=re.IGNORECASE).strip()
-
-    for fmt in ("%H:%M %d.%m.%Y", "%d.%m.%Y %H:%M", "%H:%M %d.%m.%y", "%d.%m.%y %H:%M"):
-        try:
-            dt = datetime.strptime(text, fmt)
-            return dt.replace(tzinfo=KYIV_TZ)
-        except ValueError:
-            continue
-    return None
+def day_key_from_unix(unix_sec: int) -> str:
+    """Надёжно преобразует unix-метку начала дня ДТЭК в YYYY-MM-DD (Киев)."""
+    dt = datetime.fromtimestamp(int(unix_sec) + 3600, tz=KYIV_TZ)
+    return dt.strftime("%Y-%m-%d")
 
 
-def format_time_delta_ua(old_dt: datetime, new_dt: datetime) -> str:
-    diff_seconds = int((new_dt - old_dt).total_seconds())
-    if diff_seconds == 0:
-        return "без змін"
-
-    sign = "+" if diff_seconds > 0 else "-"
-    total_minutes = abs(diff_seconds) // 60
-    days, rem = divmod(total_minutes, 24 * 60)
-    hours, minutes = divmod(rem, 60)
-
-    parts: list[str] = []
-    if days:
-        parts.append(f"{days} дн")
-    if hours:
-        parts.append(f"{hours} год")
-    if minutes or not parts:
-        parts.append(f"{minutes} хв")
-
-    return f"{sign}{' '.join(parts)}"
-
-
-def format_duration_ua(total_minutes: int) -> str:
-    hours, minutes = divmod(max(0, total_minutes), 60)
-    if hours and minutes:
-        return f"{hours} год {minutes} хв"
-    if hours:
-        return f"{hours} год"
-    return f"{minutes} хв"
-
-
-def normalize_end_date_display(raw: str) -> str:
-    text = clean_text(raw)
-    return re.sub(r"^до\s+", "", text, flags=re.IGNORECASE).strip()
-
-
-# ==============================================================================
-# 4. МОДЕЛІ ДАНИХ ТА ПАРСИНГ ГРАФІКІВ ГПВ
-# ==============================================================================
-
-@dataclass
-class OutageBanner:
-    active: bool = False
-    reason: str = ""
-    start_date: str = ""
-    end_date: str = ""
-    outage_type: str = ""
-    update_timestamp: str = ""
-
-    @property
-    def is_stabilization(self) -> bool:
-        """ДТЕК часто шле outage_type='2' навіть для ГПВ — пріоритет за текстом причини."""
-        r_low = self.reason.lower()
-        return (
-            "стабілізаційн" in r_low
-            or "графік" in r_low
-            or "погодинн" in r_low
-        )
-
-    @property
-    def is_emergency(self) -> bool:
-        if self.is_stabilization:
-            return False
-        r_low = self.reason.lower()
-        return (
-            "аварійн" in r_low
-            or "екстре" in r_low
-            or "ремонтн" in r_low
-            or self.outage_type == "2"
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "active": self.active,
-            "reason": self.reason,
-            "start_date": self.start_date,
-            "end_date": self.end_date,
-            "outage_type": self.outage_type,
-            "update_timestamp": self.update_timestamp,
-        }
-
-
-@dataclass
-class DaySchedule:
-    date_iso: str
-    date_label: str
-    intervals: list[list[str]] = field(default_factory=list)
-    possible_intervals: list[list[str]] = field(default_factory=list)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "date_iso": self.date_iso,
-            "date_label": self.date_label,
-            "intervals": self.intervals,
-            "possible_intervals": self.possible_intervals,
-        }
-
-
-@dataclass
-class DtekSnapshot:
-    group_id: str = ""
-    banner: OutageBanner = field(default_factory=OutageBanner)
-    schedules: dict[str, DaySchedule] = field(default_factory=dict)
-    fact_update: str = ""
-    schedule_source: str = ""
-
-
-def _minutes_to_hhmm(total_minutes: int) -> str:
-    h, m = divmod(total_minutes, 60)
-    return f"{h:02d}:{m:02d}"
-
-
-def _hhmm_to_minutes(hhmm: str) -> int:
-    parts = hhmm.strip().split(":")
-    if len(parts) < 2:
-        return 0
-    try:
-        return max(0, min(1440, int(parts[0]) * 60 + int(parts[1])))
-    except ValueError:
-        return 0
-
-
-def _extract_intervals_from_flags(half_hour_flags: list[bool]) -> list[list[str]]:
-    intervals: list[list[str]] = []
-    start_idx: Optional[int] = None
-
-    for idx, is_active in enumerate(half_hour_flags):
-        if is_active and start_idx is None:
-            start_idx = idx
-        elif not is_active and start_idx is not None:
-            intervals.append([_minutes_to_hhmm(start_idx * 30), _minutes_to_hhmm(idx * 30)])
-            start_idx = None
-
-    if start_idx is not None:
-        intervals.append([_minutes_to_hhmm(start_idx * 30), "24:00"])
-
-    return intervals
-
-
-def compute_day_breakdown(day: DaySchedule) -> tuple[list[list[str]], int, int, int]:
-    slots = [0] * 48
-    for start_s, end_s in day.possible_intervals:
-        s_idx = _hhmm_to_minutes(start_s) // 30
-        e_idx = _hhmm_to_minutes(end_s) // 30
-        for i in range(max(0, s_idx), min(48, e_idx)):
-            slots[i] = 2
-
-    for start_s, end_s in day.intervals:
-        s_idx = _hhmm_to_minutes(start_s) // 30
-        e_idx = _hhmm_to_minutes(end_s) // 30
-        for i in range(max(0, s_idx), min(48, e_idx)):
-            slots[i] = 1
-
-    on_flags = [st == 0 for st in slots]
-    light_intervals = _extract_intervals_from_flags(on_flags)
-    on_mins = sum(1 for st in slots if st == 0) * 30
-    off_mins = sum(1 for st in slots if st == 1) * 30
-    maybe_mins = sum(1 for st in slots if st == 2) * 30
-    return light_intervals, on_mins, off_mins, maybe_mins
-
-
-def parse_group_slots(slots: dict[str, Any]) -> tuple[list[list[str]], list[list[str]]]:
-    definite_off = [False] * 48
-    possible_off = [False] * 48
-
-    zero_based = ("0" in slots) and ("24" not in slots)
-
-    for hour_idx in range(24):
-        slot_key = str(hour_idx) if zero_based else str(hour_idx + 1)
-        val = str(slots.get(slot_key, "yes")).strip().lower()
-        base = hour_idx * 2
-        if val == "no":
-            definite_off[base] = True
-            definite_off[base + 1] = True
-        elif val == "first":
-            definite_off[base] = True
-        elif val == "second":
-            definite_off[base + 1] = True
-        elif val == "maybe":
-            possible_off[base] = True
-            possible_off[base + 1] = True
-        elif val == "mfirst":
-            possible_off[base] = True
-        elif val == "msecond":
-            possible_off[base + 1] = True
-
-    return (
-        _extract_intervals_from_flags(definite_off),
-        _extract_intervals_from_flags(possible_off),
-    )
-
-
-def _is_valid_fact_obj(obj: Any) -> bool:
-    if not isinstance(obj, dict):
-        return False
-    data = obj.get("data")
-    return isinstance(data, dict) and len(data) > 0
-
-
-def _parse_fact_day_key(raw_key: Any) -> Optional[date]:
-    text = clean_text(raw_key)
-    if not text:
-        return None
-    if re.fullmatch(r"\d+", text):
-        try:
-            ts = int(text)
-            if ts > 10**11:
-                ts //= 1000
-            return (datetime.fromtimestamp(ts, tz=KYIV_TZ) + timedelta(hours=3)).date()
-        except (ValueError, OSError, OverflowError):
-            return None
-
-    for fmt in ("%Y-%m-%d", "%d.%m.%Y", "%d.%m.%y"):
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
-    return None
-
-
-def _build_group_candidates(group_ids: list[str]) -> list[str]:
-    candidates: list[str] = []
-    for raw in group_ids:
-        g = clean_text(raw)
-        if not g:
-            continue
-        variants = [g, g.upper()]
-        if g.upper().startswith("GPV"):
-            bare = g[3:].strip()
-            variants.extend([bare, f"GPV{bare}"])
+def expand_24h_to_48_slots(hour_map: Dict[str, Any]) -> List[str]:
+    """
+    Преобразует 24-часовой словарь ДТЭК {"1": "yes", ..., "24": "second"}
+    в 48 получасовых слотов ("yes" | "no" | "maybe") для Worker и Android.
+    """
+    slots: List[str] = []
+    for h in range(1, 25):
+        raw = str(hour_map.get(str(h), hour_map.get(h, "yes")) or "yes").strip().lower()
+        if raw in ("no", "off", "0"):
+            slots.extend(["no", "no"])
+        elif raw == "first":
+            slots.extend(["no", "yes"])
+        elif raw == "second":
+            slots.extend(["yes", "no"])
+        elif raw == "maybe":
+            slots.extend(["maybe", "maybe"])
+        elif raw == "mfirst":
+            slots.extend(["maybe", "yes"])
+        elif raw == "msecond":
+            slots.extend(["yes", "maybe"])
         else:
-            variants.append(f"GPV{g}")
-        for v in variants:
-            if v and v not in candidates:
-                candidates.append(v)
-    return candidates
+            slots.extend(["yes", "yes"])
+    return slots
+
+
+def slot_idx_to_hhmm(idx: int) -> str:
+    total_min = idx * 30
+    return f"{total_min // 60:02d}:{total_min % 60:02d}"
+
+
+def format_intervals_uk(slots: List[str]) -> str:
+    if len(slots) != 48:
+        return "немає даних"
+    intervals: List[str] = []
+    start: Optional[int] = None
+    off_vals = {"no", "maybe", "first", "second"}
+    for i in range(49):
+        is_off = (slots[i] in off_vals) if i < 48 else False
+        if is_off and start is None:
+            start = i
+        elif not is_off and start is not None:
+            intervals.append(f"{slot_idx_to_hhmm(start)}–{slot_idx_to_hhmm(i)}")
+            start = None
+    return ", ".join(intervals) if intervals else "відключень не заплановано"
+
+
+def find_active_slot_interval(slots: List[str], cur_dt: datetime) -> Optional[Tuple[str, str]]:
+    """Если текущий получасовой слот == 'no', возвращает границы интервала (HH:MM, HH:MM)."""
+    if len(slots) != 48:
+        return None
+    cur_idx = cur_dt.hour * 2 + (1 if cur_dt.minute >= 30 else 0)
+    if slots[cur_idx] != "no":
+        return None
+    s = cur_idx
+    while s > 0 and slots[s - 1] == "no":
+        s -= 1
+    e = cur_idx + 1
+    while e < 48 and slots[e] == "no":
+        e += 1
+    return slot_idx_to_hhmm(s), slot_idx_to_hhmm(e)
 
 
 def extract_schedules_from_fact(
-    fact_obj: dict[str, Any],
-    group_ids: list[str],
-) -> dict[str, DaySchedule]:
-    result: dict[str, DaySchedule] = {}
-    if not _is_valid_fact_obj(fact_obj) or not group_ids:
-        return result
+    fact_obj: Any, today_key: str, tomorrow_key: str
+) -> Tuple[List[str], List[str], str]:
+    """Извлекает расписание на сегодня и завтра (48 слотов) и время обновления факта."""
+    if not isinstance(fact_obj, dict):
+        return [], [], ""
 
-    fact_data = fact_obj["data"]
-    today_date = now_kyiv().date()
-    tomorrow_date = today_date + timedelta(days=1)
-    candidates = _build_group_candidates(group_ids)
-    candidates_lower = {c.lower() for c in candidates}
+    update_fact = str(fact_obj.get("update") or fact_obj.get("updateTimestamp") or "").strip()
+    data_map = fact_obj.get("data")
+    if not isinstance(data_map, dict):
+        return [], [], update_fact
 
-    for ts_key, groups_map in fact_data.items():
-        if not isinstance(groups_map, dict):
+    today_slots: List[str] = []
+    tomorrow_slots: List[str] = []
+
+    for ts_str, queues in data_map.items():
+        if not isinstance(queues, dict):
             continue
-        day_date = _parse_fact_day_key(ts_key)
-        if day_date is None or day_date not in (today_date, tomorrow_date):
-            continue
-
-        group_slots = None
-        for key in candidates:
-            if key in groups_map and isinstance(groups_map[key], dict):
-                group_slots = groups_map[key]
-                break
-
-        if group_slots is None:
-            for map_k, map_v in groups_map.items():
-                if clean_text(map_k).lower() in candidates_lower and isinstance(map_v, dict):
-                    group_slots = map_v
-                    break
-
-        if not group_slots:
-            continue
-
-        definite, possible = parse_group_slots(group_slots)
-        date_iso = day_date.isoformat()
-        result[date_iso] = DaySchedule(
-            date_iso=date_iso,
-            date_label=day_date.strftime("%d.%m.%Y"),
-            intervals=definite,
-            possible_intervals=possible,
-        )
-
-    return result
-
-
-def extract_fact_from_html(page_html: str) -> Optional[dict[str, Any]]:
-    if not page_html:
-        return None
-    decoder = json.JSONDecoder()
-    for match in re.finditer(r"DisconSchedule\.fact\s*=\s*(\{)", page_html):
         try:
-            obj, _ = decoder.raw_decode(page_html, match.start(1))
-            if _is_valid_fact_obj(obj):
-                return obj
+            dkey = day_key_from_unix(int(str(ts_str).strip()))
         except Exception:
             continue
-    return None
+
+        q_map = queues.get(QUEUE_CODE)
+        if not isinstance(q_map, dict):
+            # Пробуем без префикса GPV на всякий случай
+            short_q = QUEUE_CODE.replace("GPV", "")
+            q_map = queues.get(short_q)
+        if not isinstance(q_map, dict):
+            continue
+
+        slots48 = expand_24h_to_48_slots(q_map)
+        if dkey == today_key:
+            today_slots = slots48
+        elif dkey == tomorrow_key:
+            tomorrow_slots = slots48
+
+    return today_slots, tomorrow_slots, update_fact
 
 
-def fetch_mirror_fact() -> Optional[dict[str, Any]]:
-    try:
-        resp = requests.get(
-            f"{MIRROR_DNIPRO_URL}?t={int(time.time())}",
-            timeout=15,
-            headers={"User-Agent": "D10SvitloBot/1.2"},
-        )
-        if not resp.ok:
-            return None
-        payload = resp.json()
-        if isinstance(payload, dict):
-            if _is_valid_fact_obj(payload.get("fact")):
-                return payload["fact"]
-            if _is_valid_fact_obj(payload):
-                return payload
-    except Exception as exc:
-        logger.warning("Не вдалося завантажити резервне дзеркало dnipro.json: %s", exc)
-    return None
-
-
-# ==============================================================================
-# 5. ОТРИМАННЯ ДАНИХ ІЗ САЙТУ ДТЕК ЧЕРЕЗ PLAYWRIGHT
-# ==============================================================================
-
-def _find_house_entry(houses_map: dict[str, Any], target_house: str) -> Optional[dict[str, Any]]:
-    if not isinstance(houses_map, dict):
+def find_house_entry(home_data: Any, house_num: str = HOUSE_NUM) -> Optional[Dict[str, Any]]:
+    """Находит запись по номеру дома '10' в ответе AJAX getHomeNum."""
+    if not isinstance(home_data, dict):
         return None
-
-    if target_house in houses_map and isinstance(houses_map[target_house], dict):
-        return houses_map[target_house]
-
-    norm_target = clean_text(target_house).lower()
-    for key, value in houses_map.items():
-        if clean_text(key).lower() == norm_target and isinstance(value, dict):
-            return value
-
+    if house_num in home_data and isinstance(home_data[house_num], dict):
+        return home_data[house_num]
+    target = house_num.strip().lower()
+    for k, v in home_data.items():
+        if isinstance(v, dict) and str(k).strip().lower() == target:
+            return v
     return None
 
 
-def fetch_dtek_snapshot() -> Optional[DtekSnapshot]:
-    for attempt in range(1, MAX_FETCH_RETRIES + 1):
-        logger.info("Спроба %d/%d: завантаження %s ...", attempt, MAX_FETCH_RETRIES, DTEK_SHUTDOWNS_URL)
+def classify_house_outage(house_info: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Анализирует объект дома из getHomeNum и корректно отличает
+    стабилизационные ГПВ от аварий даже при type="2".
+    """
+    if not isinstance(house_info, dict):
+        return {
+            "is_outage": False,
+            "outage_type": "none",
+            "status_title": "Світло є",
+            "reason": "",
+            "time_start": "",
+            "time_end": "",
+            "fact_text": "",
+        }
+
+    sub_type = str(house_info.get("sub_type") or "").strip()
+    start_date = str(house_info.get("start_date") or "").strip()
+    end_date = str(house_info.get("end_date") or "").strip()
+    raw_type = str(house_info.get("type") or "").strip()
+
+    # Важно: sub_type_reason часто содержит ["GPV17.1"] даже когда света НЕ отключали!
+    has_active = bool(sub_type or start_date or end_date or raw_type in ("1", "2"))
+    if not has_active:
+        return {
+            "is_outage": False,
+            "outage_type": "none",
+            "status_title": "Світло є",
+            "reason": "",
+            "time_start": "",
+            "time_end": "",
+            "fact_text": "",
+        }
+
+    sub_lower = sub_type.lower()
+    # Сначала проверяем маркеры ГПВ (даже если ДТЭК выставил type="2"!)
+    gpv_markers = ("стабілізац", "гпв", "графік", "погодин", "gpv")
+    emerg_markers = ("аварійн", "екстре", "позаплан", "ремонт")
+
+    if any(m in sub_lower for m in gpv_markers):
+        outage_type = "gpv"
+    elif any(m in sub_lower for m in emerg_markers):
+        outage_type = "emergency"
+    elif raw_type == "2":
+        outage_type = "emergency"
+    else:
+        outage_type = "gpv"
+
+    status_title = (
+        "Екстрене відключення" if outage_type == "emergency" else "Планове відключення (ГПВ)"
+    )
+    reason = sub_type or status_title
+
+    fact_parts = [reason]
+    if start_date:
+        fact_parts.append(f"початок: {start_date}")
+    if end_date:
+        fact_parts.append(f"до: {end_date}")
+
+    return {
+        "is_outage": True,
+        "outage_type": outage_type,
+        "status_title": status_title,
+        "reason": reason,
+        "time_start": start_date,
+        "time_end": end_date,
+        "fact_text": " • ".join(fact_parts),
+    }
+
+
+def extract_json_object_from_html(html: str, marker: str) -> Optional[Dict[str, Any]]:
+    """Резервное извлечение JS-объекта (например DisconSchedule.fact = {...}) из HTML."""
+    idx = html.find(marker)
+    if idx == -1:
+        return None
+    brace_start = html.find("{", idx)
+    if brace_start == -1:
+        return None
+    depth = 0
+    in_str = False
+    esc = False
+    for pos in range(brace_start, len(html)):
+        ch = html[pos]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        else:
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    candidate = html[brace_start : pos + 1]
+                    try:
+                        return json.loads(candidate)
+                    except Exception:
+                        return None
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Шаг 1: Парсинг официального сайта ДТЭК через Playwright Chromium
+# ---------------------------------------------------------------------------
+def fetch_from_dtek_playwright() -> Dict[str, Any]:
+    """
+    Обходит Imperva WAF на dtek-dnem.com.ua, собирает:
+    - AJAX getHomeNum (с updateFact='01.01.2000 00:00')
+    - window.DisconSchedule.fact
+    - HTML-резерв
+    """
+    result: Dict[str, Any] = {
+        "ok": False,
+        "house_info": None,
+        "fact": None,
+        "update_ts": "",
+        "source": "dtek",
+        "error": None,
+    }
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(
+            headless=True,
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--disable-gpu",
+            ],
+        )
+        context = browser.new_context(
+            user_agent=USER_AGENT,
+            locale="uk-UA",
+            timezone_id="Europe/Kyiv",
+            viewport={"width": 1366, "height": 900},
+            extra_http_headers={
+                "Accept-Language": "uk-UA,uk;q=0.9,en-US;q=0.8,en;q=0.7",
+            },
+        )
+        # Скрываем navigator.webdriver для прохождения WAF
+        context.add_init_script(
+            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+        )
+        page = context.new_page()
+        page.set_default_timeout(45000)
+
         try:
-            with sync_playwright() as p:
-                browser = p.chromium.launch(
-                    headless=True,
-                    args=[
-                        "--disable-blink-features=AutomationControlled",
-                        "--no-sandbox",
-                        "--disable-dev-shm-usage",
-                    ],
+            print(f"[DTEK] Открываем {DTEK_URL} ...")
+            page.goto(DTEK_URL, wait_until="domcontentloaded", timeout=45000)
+
+            # Ждём прохождения Imperva WAF (до 30 сек)
+            ready = False
+            for attempt in range(15):
+                state = page.evaluate(
+                    """() => ({
+                        hasCsrf: !!document.querySelector('meta[name="csrf-token"]'),
+                        hasSchedule: typeof window.DisconSchedule !== 'undefined',
+                        title: document.title || ''
+                    })"""
                 )
-                context = browser.new_context(
-                    locale="uk-UA",
-                    timezone_id="Europe/Kyiv",
-                    viewport={"width": 1366, "height": 900},
-                    user_agent=(
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                        "Chrome/131.0.0.0 Safari/537.36"
-                    ),
-                )
-                page = context.new_page()
+                if state.get("hasCsrf") or state.get("hasSchedule"):
+                    ready = True
+                    print(f"[DTEK] Страница загружена на попытке {attempt + 1}: {state.get('title')}")
+                    break
+                time.sleep(2)
 
-                page.add_init_script(
-                    "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
-                )
+            if not ready:
+                print("[DTEK] Предупреждение: WAF/страница не отдала CSRF/DisconSchedule за 30с")
 
-                page.goto(DTEK_SHUTDOWNS_URL, wait_until="domcontentloaded", timeout=60_000)
+            # 1) Снимаем window.DisconSchedule.fact прямо из JS
+            js_fact = page.evaluate(
+                """() => {
+                    try {
+                        if (window.DisconSchedule && window.DisconSchedule.fact) {
+                            return window.DisconSchedule.fact;
+                        }
+                    } catch (e) {}
+                    return null;
+                }"""
+            )
+            if isinstance(js_fact, dict):
+                result["fact"] = js_fact
+                print("[DTEK] Получен window.DisconSchedule.fact")
 
-                page.wait_for_function(
-                    """() => {
-                        return Boolean(window.DisconSchedule) ||
-                               Boolean(document.querySelector('meta[name="csrf-token"]')) ||
-                               Boolean(document.querySelector('#city'));
-                    }""",
-                    timeout=45_000,
-                )
+            # 2) Достаём CSRF-токен и выполняем AJAX getHomeNum
+            csrf_token = page.evaluate(
+                """() => {
+                    const m = document.querySelector('meta[name="csrf-token"]');
+                    return m ? m.getAttribute('content') : '';
+                }"""
+            ) or ""
 
-                try:
-                    page.wait_for_function(
-                        """() => {
-                            const ds = window.DisconSchedule;
-                            return Boolean(ds && ds.fact && ds.fact.data && Object.keys(ds.fact.data).length > 0);
-                        }""",
-                        timeout=12_000,
-                    )
-                except Exception:
-                    logger.info("window.DisconSchedule.fact не встиг завантажитись за 12с — перевіримо AJAX, HTML та резерв.")
-
-                page.wait_for_timeout(1500)
-                page_html = page.content()
-
-                raw_payload = page.evaluate(
-                    """async ({ city, street }) => {
-                        const csrfMeta = document.querySelector('meta[name="csrf-token"]');
-                        const ajaxMeta = document.querySelector('meta[name="ajaxUrl"]');
-                        const csrfToken = csrfMeta ? csrfMeta.getAttribute('content') : '';
-                        const ajaxUrl = ajaxMeta ? ajaxMeta.getAttribute('content') : '/ua/ajax';
-
-                        const ds = window.DisconSchedule || {};
-
+            if csrf_token:
+                ajax_resp = page.evaluate(
+                    """async ({ url, csrf, city, street }) => {
                         const params = new URLSearchParams();
                         params.append('method', 'getHomeNum');
                         params.append('data[0][name]', 'city');
@@ -547,637 +406,339 @@ def fetch_dtek_snapshot() -> Optional[DtekSnapshot]:
                         params.append('data[1][value]', street);
                         params.append('data[2][name]', 'updateFact');
                         params.append('data[2][value]', '01.01.2000 00:00');
-
-                        const headers = {
-                            'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                            'X-Requested-With': 'XMLHttpRequest',
-                            'Accept': 'application/json, text/javascript, */*; q=0.01',
-                        };
-                        if (csrfToken) {
-                            headers['X-CSRF-Token'] = csrfToken;
-                        }
-
-                        const resp = await fetch(ajaxUrl, {
-                            method: 'POST',
-                            headers,
-                            body: params.toString(),
-                            credentials: 'same-origin',
-                        });
-
-                        const text = await resp.text();
-                        let ajaxJson = null;
                         try {
-                            ajaxJson = JSON.parse(text);
-                        } catch (e) {
-                            ajaxJson = { parse_error: true, status: resp.status, snippet: text.slice(0, 200) };
+                            const r = await fetch(url, {
+                                method: 'POST',
+                                credentials: 'same-origin',
+                                headers: {
+                                    'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'X-CSRF-Token': csrf
+                                },
+                                body: params.toString()
+                            });
+                            const text = await r.text();
+                            try {
+                                return { ok: r.ok, status: r.status, json: JSON.parse(text) };
+                            } catch (e) {
+                                return { ok: r.ok, status: r.status, text: text.slice(0, 300) };
+                            }
+                        } catch (err) {
+                            return { ok: false, error: String(err) };
                         }
-
-                        return {
-                            ajax: ajaxJson,
-                            fact: ds.fact || null,
-                        };
                     }""",
-                    {"city": DTEK_CITY, "street": DTEK_STREET},
+                    {
+                        "url": DTEK_AJAX_URL,
+                        "csrf": csrf_token,
+                        "city": CITY_NAME,
+                        "street": STREET_NAME,
+                    },
                 )
 
-                browser.close()
+                aj = ajax_resp.get("json") if isinstance(ajax_resp, dict) else None
+                if isinstance(aj, dict) and aj.get("result"):
+                    print("[DTEK] AJAX getHomeNum успешно выполнен!")
+                    house_entry = find_house_entry(aj.get("data"), HOUSE_NUM)
+                    result["house_info"] = house_entry
+                    result["update_ts"] = str(aj.get("updateTimestamp") or "").strip()
+                    if isinstance(aj.get("fact"), dict):
+                        result["fact"] = aj["fact"]
+                    result["ok"] = True
+                    result["source"] = "dtek_ajax"
+                else:
+                    print(f"[DTEK] AJAX getHomeNum не вернул result=true: status={ajax_resp.get('status')}")
 
-            ajax_resp = raw_payload.get("ajax") or {}
-            page_fact = raw_payload.get("fact")
+            # 3) HTML-резерв, если fact всё ещё пуст
+            if not result["fact"]:
+                html = page.content()
+                html_fact = extract_json_object_from_html(html, "DisconSchedule.fact")
+                if isinstance(html_fact, dict):
+                    result["fact"] = html_fact
+                    result["ok"] = True
+                    if result["source"] == "dtek":
+                        result["source"] = "dtek_html"
+                    print("[DTEK] Получен DisconSchedule.fact из HTML-резерва")
 
-            if not isinstance(ajax_resp, dict) or not ajax_resp.get("result"):
-                logger.warning("Некоректна відповідь getHomeNum: %s", str(ajax_resp)[:250])
-                time.sleep(5)
-                continue
-
-            houses_data = ajax_resp.get("data") or {}
-            house_entry = _find_house_entry(houses_data, DTEK_HOUSE)
-            if house_entry is None:
-                logger.warning(
-                    "Будинок '%s' не знайдено серед повернутих (%d шт.).",
-                    DTEK_HOUSE,
-                    len(houses_data) if isinstance(houses_data, dict) else 0,
-                )
-                return None
-
-            sub_type = clean_text(house_entry.get("sub_type"))
-            start_date = clean_text(house_entry.get("start_date"))
-            end_date = normalize_end_date_display(house_entry.get("end_date"))
-            outage_type = clean_text(house_entry.get("type"))
-            update_ts = clean_text(ajax_resp.get("updateTimestamp"))
-
-            is_active = bool(sub_type or start_date or end_date)
-
-            reasons_raw = house_entry.get("sub_type_reason") or []
-            group_ids: list[str] = []
-            if isinstance(reasons_raw, list):
-                group_ids = [clean_text(x) for x in reasons_raw if clean_text(x)]
-            elif isinstance(reasons_raw, str) and clean_text(reasons_raw):
-                group_ids = [clean_text(reasons_raw)]
-
-            group_id = group_ids[0] if group_ids else ""
-
-            html_fact = extract_fact_from_html(page_html)
-            fact_sources: list[tuple[str, Optional[dict[str, Any]]]] = [
-                ("DTEK AJAX getHomeNum", ajax_resp.get("fact") if isinstance(ajax_resp.get("fact"), dict) else None),
-                ("DTEK window.DisconSchedule", page_fact if isinstance(page_fact, dict) else None),
-                ("DTEK HTML script", html_fact),
-            ]
-
-            schedules: dict[str, DaySchedule] = {}
-            chosen_fact_update = ""
-            chosen_source = ""
-
-            for src_name, candidate_fact in fact_sources:
-                if not _is_valid_fact_obj(candidate_fact):
-                    continue
-                extracted = extract_schedules_from_fact(candidate_fact, group_ids)
-                if extracted:
-                    schedules = extracted
-                    chosen_fact_update = clean_text(candidate_fact.get("update"))
-                    chosen_source = src_name
-                    break
-
-            if not schedules and group_ids:
-                mirror_fact = fetch_mirror_fact()
-                if mirror_fact and _is_valid_fact_obj(mirror_fact):
-                    extracted = extract_schedules_from_fact(mirror_fact, group_ids)
-                    if extracted:
-                        schedules = extracted
-                        chosen_fact_update = clean_text(mirror_fact.get("update"))
-                        chosen_source = "Mirror dnipro.json"
-
-            fact_update = chosen_fact_update or update_ts
-            banner = OutageBanner(
-                active=is_active,
-                reason=sub_type or "Відсутня електроенергія",
-                start_date=start_date,
-                end_date=end_date,
-                outage_type=outage_type,
-                update_timestamp=update_ts or fact_update,
-            )
-
-            logger.info(
-                "Успішно отримано дані: active=%s, stab=%s, group=%s, schedules=%s, source=%s",
-                banner.active,
-                banner.is_stabilization,
-                group_id or "не визначено",
-                list(schedules.keys()),
-                chosen_source or "немає",
-            )
-            return DtekSnapshot(
-                group_id=group_id,
-                banner=banner,
-                schedules=schedules,
-                fact_update=fact_update,
-                schedule_source=chosen_source,
-            )
+            if result["fact"] and not result["ok"]:
+                result["ok"] = True
+                result["source"] = "dtek_js"
 
         except Exception as exc:
-            logger.warning("Помилка на спробі %d/%d: %s", attempt, MAX_FETCH_RETRIES, exc)
-            if attempt < MAX_FETCH_RETRIES:
-                time.sleep(5)
+            result["error"] = str(exc)
+            print(f"[DTEK] Ошибка Playwright: {exc}")
+        finally:
+            browser.close()
 
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Шаг 2: Резервное зеркало Baskerville42/outage-data-ua
+# ---------------------------------------------------------------------------
+def fetch_from_mirror() -> Optional[Dict[str, Any]]:
+    try:
+        print(f"[MIRROR] Загружаем резерв {MIRROR_URL} ...")
+        r = requests.get(MIRROR_URL, timeout=20, headers={"User-Agent": "D10-Svitlo/2.0"})
+        r.raise_for_status()
+        data = r.json()
+        if isinstance(data, dict) and isinstance(data.get("fact"), dict):
+            print("[MIRROR] Резервные данные успешно получены!")
+            return data["fact"]
+    except Exception as exc:
+        print(f"[MIRROR] Ошибка загрузки зеркала: {exc}")
     return None
 
 
-# ==============================================================================
-# 6. РОБОТА ЗІ СТАНОМ (STATE.JSON) ТА TELEGRAM
-# ==============================================================================
-
-def load_state() -> dict[str, Any]:
-    if not STATE_FILE.exists():
+# ---------------------------------------------------------------------------
+# Шаг 3: Загрузка/сохранение state.json и ведение истории (20 событий)
+# ---------------------------------------------------------------------------
+def load_prev_state(path: Path) -> Dict[str, Any]:
+    if not path.exists():
         return {}
     try:
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except Exception as exc:
-        logger.warning("Не вдалося прочитати state.json, починаємо з чистого стану: %s", exc)
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
         return {}
 
 
-def save_state(state: dict[str, Any]) -> None:
-    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(
-        json.dumps(state, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+def update_history(
+    prev: Dict[str, Any], cur: Dict[str, Any], now_dt: datetime
+) -> List[Dict[str, Any]]:
+    history: List[Dict[str, Any]] = []
+    if isinstance(prev.get("history"), list):
+        history = list(prev["history"])
+
+    if not prev:
+        return history[:20]
+
+    new_events: List[Dict[str, Any]] = []
+    now_str = fmt_dt_short(now_dt)
+    now_epoch = ts_ms(now_dt)
+
+    prev_out = bool(prev.get("is_outage"))
+    cur_out = bool(cur.get("is_outage"))
+
+    if not prev_out and cur_out:
+        new_events.append(
+            {
+                "ts": now_epoch,
+                "time_str": now_str,
+                "type": cur.get("outage_type", "gpv"),
+                "title": cur.get("status_title", "Відключення"),
+                "details": cur.get("fact_text") or cur.get("reason") or "",
+            }
+        )
+    elif prev_out and not cur_out:
+        new_events.append(
+            {
+                "ts": now_epoch,
+                "time_str": now_str,
+                "type": "restored",
+                "title": "Відключення завершено",
+                "details": "За даними ДТЕК світло відновлено",
+            }
+        )
+    elif cur_out and (
+        prev.get("outage_type") != cur.get("outage_type")
+        or prev.get("time_end") != cur.get("time_end")
+    ):
+        new_events.append(
+            {
+                "ts": now_epoch,
+                "time_str": now_str,
+                "type": cur.get("outage_type", "gpv"),
+                "title": "Оновлено дані відключення",
+                "details": cur.get("fact_text") or f"До {cur.get('time_end') or '—'}",
+            }
+        )
+
+    # Изменение графика на сегодня
+    if (
+        len(cur.get("schedule_today", [])) == 48
+        and prev.get("today_key") == cur.get("today_key")
+        and prev.get("schedule_today") != cur.get("schedule_today")
+    ):
+        new_events.append(
+            {
+                "ts": now_epoch,
+                "time_str": now_str,
+                "type": "schedule",
+                "title": "Оновлено графік на сьогодні",
+                "details": format_intervals_uk(cur["schedule_today"]),
+            }
+        )
+
+    # Появление/изменение графика на завтра
+    if len(cur.get("schedule_tomorrow", [])) == 48 and (
+        prev.get("tomorrow_key") != cur.get("tomorrow_key")
+        or prev.get("schedule_tomorrow") != cur.get("schedule_tomorrow")
+    ):
+        new_events.append(
+            {
+                "ts": now_epoch,
+                "time_str": now_str,
+                "type": "schedule",
+                "title": "Графік на завтра",
+                "details": format_intervals_uk(cur["schedule_tomorrow"]),
+            }
+        )
+
+    return (new_events + history)[:20]
 
 
-def send_telegram_message(
-    text: str,
-    chat_id: Optional[str] = None,
-    force_loud: bool = False,
-) -> bool:
-    target_chat = (chat_id or TELEGRAM_CHAT_ID).strip()
-    if not TELEGRAM_BOT_TOKEN or not target_chat:
-        logger.error("Не задано TELEGRAM_BOT_TOKEN або chat_id!")
-        return False
+def save_state(path: Path, state: Dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"[STATE] Бэкап сохранён в {path}")
 
-    silent = False if force_loud else is_quiet_hours()
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    payload = {
-        "chat_id": target_chat,
-        "text": text,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": True,
-        "disable_notification": silent,
+
+# ---------------------------------------------------------------------------
+# Шаг 4: Отправка снимка в Cloudflare Worker (/api/dtek-ingest)
+# ---------------------------------------------------------------------------
+def push_to_cloudflare(payload: Dict[str, Any]) -> None:
+    if not CLOUDFLARE_WORKER_URL:
+        raise RuntimeError("Не задан CLOUDFLARE_WORKER_URL")
+    if not CLOUDFLARE_INGEST_SECRET:
+        raise RuntimeError(
+            "Не задан секрет CLOUDFLARE_INGEST_SECRET в GitHub Repository Secrets!"
+        )
+
+    endpoint = f"{CLOUDFLARE_WORKER_URL}/api/dtek-ingest"
+    headers = {
+        "Content-Type": "application/json",
+        "X-Ingest-Secret": CLOUDFLARE_INGEST_SECRET,
+        "User-Agent": "D10-Svitlo-Monitor/2.0",
     }
 
+    last_err: Optional[Exception] = None
     for attempt in range(1, 4):
         try:
-            resp = requests.post(url, json=payload, timeout=20)
-            if resp.ok:
-                logger.info("Повідомлення надіслано в Telegram (тихий режим: %s).", silent)
-                return True
-            logger.warning("Telegram API повернув %d: %s", resp.status_code, resp.text[:200])
+            print(f"[CF] Отправка снимка в {endpoint} (попытка {attempt}/3)...")
+            resp = requests.post(endpoint, json=payload, headers=headers, timeout=25)
+            print(f"[CF] Ответ HTTP {resp.status_code}: {resp.text[:300]}")
+            if resp.status_code == 200:
+                return
+            last_err = RuntimeError(f"Cloudflare HTTP {resp.status_code}: {resp.text[:300]}")
         except Exception as exc:
-            logger.warning("Помилка відправки в Telegram (спроба %d): %s", attempt, exc)
+            last_err = exc
+            print(f"[CF] Ошибка сети: {exc}")
         time.sleep(3)
 
-    return False
+    raise RuntimeError(f"Не удалось отправить данные в Cloudflare Worker: {last_err}")
 
 
-# ==============================================================================
-# 7. ФОРМУВАННЯ ПОВІДОМЛЕНЬ ТА ПОРІВНЯННЯ ЗМІН
-# ==============================================================================
-
-def format_address_line() -> str:
-    return f"📍 <b>{html.escape(DTEK_CITY)}, {html.escape(DTEK_STREET)}, буд. {html.escape(DTEK_HOUSE)}</b>"
-
-
-def format_group_pretty(group_id: str) -> str:
-    if not group_id:
-        return ""
-    cleaned = group_id.replace("GPV", "")
-    return f"Черга {cleaned}"
-
-
-def build_banner_new_message(banner: OutageBanner) -> str:
-    if banner.is_emergency:
-        header = "🚨 <b>Аварійне відключення електроенергії!</b>"
-    elif banner.is_stabilization:
-        header = "⚡️ <b>Планове відключення за графіком (ГПВ)</b>"
-    else:
-        header = "⚡️ <b>Зафіксовано відключення електроенергії</b>"
-
-    lines = [header, format_address_line(), ""]
-    if banner.reason:
-        lines.append(f"⚠️ Причина: <b>{html.escape(banner.reason)}</b>")
-    if banner.start_date:
-        lines.append(f"🕒 Час початку: <b>{html.escape(banner.start_date)}</b>")
-    if banner.end_date:
-        lines.append(f"🔌 Орієнтовне відновлення: <b>до {html.escape(banner.end_date)}</b>")
-    if banner.update_timestamp:
-        lines.append("")
-        lines.append(f"<i>📢 Оновлено на сайті ДТЕК: {html.escape(banner.update_timestamp)}</i>")
-
-    return "\n".join(lines)
-
-
-def build_banner_changed_message(
-    prev: dict[str, Any],
-    curr: OutageBanner,
-    end_history: list[str],
-) -> str:
-    header = (
-        "🔄 <b>Оновлення планового відключення (ГПВ)</b>"
-        if curr.is_stabilization
-        else "🔄 <b>Оновлення інформації про аварійне відключення!</b>"
-    )
-    lines = [header, format_address_line(), ""]
-
-    prev_reason = clean_text(prev.get("reason"))
-    if prev_reason and curr.reason and prev_reason != curr.reason:
-        lines.append(
-            f"⚠️ Причина змінилась:\n"
-            f"<s>{html.escape(prev_reason)}</s> → <b>{html.escape(curr.reason)}</b>"
-        )
-    elif curr.reason:
-        lines.append(f"⚠️ Причина: <b>{html.escape(curr.reason)}</b>")
-
-    if curr.start_date:
-        lines.append(f"🕒 Час початку: <b>{html.escape(curr.start_date)}</b>")
-
-    prev_end = clean_text(prev.get("end_date"))
-    if prev_end != curr.end_date:
-        old_dt = parse_dtek_datetime(prev_end)
-        new_dt = parse_dtek_datetime(curr.end_date)
-        delta_str = ""
-        if old_dt and new_dt:
-            delta_str = f" (<b>{format_time_delta_ua(old_dt, new_dt)}</b>)"
-
-        shift_num = max(1, len(end_history) - 1)
-        if prev_end and curr.end_date:
-            lines.append(
-                f"⏳ Час відновлення перенесено (#{shift_num}):\n"
-                f"<s>до {html.escape(prev_end)}</s> → <b>до {html.escape(curr.end_date)}</b>{delta_str}"
-            )
-        elif curr.end_date:
-            lines.append(f"🔌 Орієнтовне відновлення: <b>до {html.escape(curr.end_date)}</b>")
-
-        if len(end_history) >= 3:
-            chain = " → ".join(html.escape(x) for x in end_history[-4:])
-            lines.append(f"<i>📜 Історія перенесень: {chain}</i>")
-    elif curr.end_date:
-        lines.append(f"🔌 Орієнтовне відновлення: <b>до {html.escape(curr.end_date)}</b>")
-
-    if curr.update_timestamp:
-        lines.append("")
-        lines.append(f"<i>📢 Оновлено на сайті ДТЕК: {html.escape(curr.update_timestamp)}</i>")
-
-    return "\n".join(lines)
-
-
-def build_banner_resolved_message(prev: dict[str, Any], update_ts: str) -> str:
-    lines = [
-        "✅ <b>Інформацію про відключення знято!</b>",
-        format_address_line(),
-        "",
-        "На сайті ДТЕК більше немає активного повідомлення про відсутність світла.",
-    ]
-    prev_reason = clean_text(prev.get("reason"))
-    if prev_reason:
-        lines.append(f"<i>Попередня причина: {html.escape(prev_reason)}</i>")
-    if update_ts:
-        lines.append(f"<i>📢 Оновлено на сайті ДТЕК: {html.escape(update_ts)}</i>")
-    return "\n".join(lines)
-
-
-def format_day_schedule_block(title: str, day: DaySchedule) -> str:
-    light_intervals, on_mins, off_mins, maybe_mins = compute_day_breakdown(day)
-    lines = [f"{title} (<b>{day.date_label}</b>):"]
-
-    if not day.intervals and not day.possible_intervals:
-        lines.append("🟢 <b>Світло має бути весь день</b> (00:00 — 24:00)")
-        return "\n".join(lines)
-
-    if light_intervals:
-        lines.append("🟢 <b>Світло має бути:</b>")
-        for start, end in light_intervals:
-            lines.append(f"  • <b>{start} — {end}</b>")
-    else:
-        lines.append("🟢 <b>Світло має бути:</b> немає гарантованих вікон")
-
-    if day.intervals:
-        lines.append("🪫 <b>Відключення:</b>")
-        for start, end in day.intervals:
-            lines.append(f"  • {start} — {end}")
-
-    if day.possible_intervals:
-        lines.append("🟡 <b>Можливі відключення:</b>")
-        for start, end in day.possible_intervals:
-            lines.append(f"  • {start} — {end}")
-
-    totals = [f"🟢 {format_duration_ua(on_mins)}", f"🪫 {format_duration_ua(off_mins)}"]
-    if maybe_mins > 0:
-        totals.append(f"🟡 {format_duration_ua(maybe_mins)}")
-    lines.append(f"📊 <i>Разом: {' / '.join(totals)}</i>")
-
-    return "\n".join(lines)
-
-
-def build_schedule_update_message(
-    snapshot: DtekSnapshot,
-    changed_dates: list[str],
-    is_initial: bool,
-) -> str:
-    today_iso = now_kyiv().date().isoformat()
-    tomorrow_iso = (now_kyiv().date() + timedelta(days=1)).isoformat()
-
-    if is_initial:
-        header = "📅 <b>Актуальний графік відключень (ГПВ)</b>"
-    elif changed_dates == [tomorrow_iso]:
-        header = "🔮 <b>З'явився або оновився графік на завтра!</b>"
-    else:
-        header = "📅 <b>Оновився графік планових відключень (ГПВ)!</b>"
-
-    group_label = format_group_pretty(snapshot.group_id)
-    lines = [header, format_address_line()]
-    if group_label:
-        lines.append(f"🔢 <b>{html.escape(group_label)}</b>")
-    lines.append("")
-
-    if today_iso in snapshot.schedules:
-        lines.append(format_day_schedule_block("⚡️ Сьогодні", snapshot.schedules[today_iso]))
-    if tomorrow_iso in snapshot.schedules:
-        if today_iso in snapshot.schedules:
-            lines.append("")
-        lines.append(format_day_schedule_block("🔮 Завтра", snapshot.schedules[tomorrow_iso]))
-
-    if snapshot.fact_update:
-        lines.append("")
-        lines.append(f"<i>📢 Графік оновлено ДТЕК: {html.escape(snapshot.fact_update)}</i>")
-
-    return "\n".join(lines)
-
-
-def build_current_status_messages(snapshot: DtekSnapshot) -> list[str]:
-    """Формує повний актуальний звіт (статус + графіки) для /start, /status та FORCE_NOTIFY."""
-    msgs: list[str] = []
-
-    if snapshot.banner.active:
-        msgs.append(build_banner_new_message(snapshot.banner))
-    else:
-        group_label = format_group_pretty(snapshot.group_id)
-        group_line = f"\n🔢 <b>{html.escape(group_label)}</b>" if group_label else ""
-        ts_line = (
-            f"\n\n<i>📢 Оновлено на сайті ДТЕК: {html.escape(snapshot.fact_update)}</i>"
-            if snapshot.fact_update
-            else ""
-        )
-        msgs.append(
-            f"🟢 <b>На сайті ДТЕК активних відключень зараз немає</b>\n"
-            f"{format_address_line()}{group_line}{ts_line}"
-        )
-
-    if snapshot.schedules:
-        msgs.append(
-            build_schedule_update_message(
-                snapshot=snapshot,
-                changed_dates=list(snapshot.schedules.keys()),
-                is_initial=True,
-            )
-        )
-
-    return msgs
-
-
-def process_incoming_bot_commands(snapshot: DtekSnapshot, state: dict[str, Any]) -> None:
-    """
-    Обробляє вхідні команди /start та /status від нових і поточних користувачів.
-    Приватність: у публічний state.json пишеться лише числовий last_tg_update_id.
-    """
-    if not TELEGRAM_BOT_TOKEN:
-        return
-
-    last_update_id = int(state.get("last_tg_update_id") or 0)
-    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates"
-    params: dict[str, Any] = {
-        "timeout": 0,
-        "allowed_updates": json.dumps(["message"]),
-    }
-    if last_update_id > 0:
-        params["offset"] = last_update_id + 1
-
-    try:
-        resp = requests.get(url, params=params, timeout=15)
-        if not resp.ok:
-            logger.warning("getUpdates HTTP %d: %s", resp.status_code, resp.text[:150])
-            return
-        data = resp.json()
-        if not data.get("ok"):
-            return
-        updates = data.get("result") or []
-    except Exception as exc:
-        logger.warning("Помилка запиту getUpdates: %s", exc)
-        return
-
-    if not updates:
-        return
-
-    max_uid = last_update_id
-    target_chats: list[str] = []
-
-    for upd in updates:
-        uid = int(upd.get("update_id") or 0)
-        if uid > max_uid:
-            max_uid = uid
-
-        msg = upd.get("message") or {}
-        chat = msg.get("chat") or {}
-        chat_id = str(chat.get("id") or "").strip()
-        text = clean_text(msg.get("text"))
-        if not chat_id or not text:
-            continue
-
-        cmd = text.split()[0].lower().split("@")[0]
-        if cmd in ("/start", "/status", "/now", "/check", "/info"):
-            if chat_id not in target_chats:
-                target_chats.append(chat_id)
-
-    state["last_tg_update_id"] = max_uid
-
-    if not target_chats:
-        return
-
-    reply_messages = build_current_status_messages(snapshot)
-    logger.info("Оброблено команди /start або /status від %d користувач(ів).", len(target_chats))
-    for cid in target_chats:
-        for msg_text in reply_messages:
-            send_telegram_message(msg_text, chat_id=cid, force_loud=True)
-
-
-def check_pre_outage_warning(
-    snapshot: DtekSnapshot,
-    state: dict[str, Any],
-) -> Optional[str]:
-    if snapshot.banner.active:
-        return None
-
-    now = now_kyiv()
-    today_iso = now.date().isoformat()
-    tomorrow_iso = (now.date() + timedelta(days=1)).isoformat()
-
-    notified: list[str] = state.get("notified_warnings", [])
-    notified = [k for k in notified if k.startswith(today_iso) or k.startswith(tomorrow_iso)]
-    state["notified_warnings"] = notified
-
-    for date_iso in (today_iso, tomorrow_iso):
-        day_sched = snapshot.schedules.get(date_iso)
-        if not day_sched:
-            continue
-
-        base_date = datetime.strptime(date_iso, "%Y-%m-%d").date()
-
-        for start_str, end_str in day_sched.intervals:
-            warn_key = f"{date_iso} {start_str}"
-            if warn_key in notified:
-                continue
-
-            h, m = map(int, start_str.split(":"))
-            start_dt = datetime(
-                base_date.year, base_date.month, base_date.day, h, m, tzinfo=KYIV_TZ
-            )
-            minutes_until = int((start_dt - now).total_seconds() // 60)
-
-            if PRE_OUTAGE_WARN_MIN_MINUTES <= minutes_until <= PRE_OUTAGE_WARN_MAX_MINUTES:
-                notified.append(warn_key)
-                state["notified_warnings"] = notified
-                return (
-                    f"⏳ <b>Попередження: скоро планове відключення!</b>\n"
-                    f"{format_address_line()}\n\n"
-                    f"Через <b>~{minutes_until} хв</b> (о <b>{start_str}</b>) вимкнуть світло за графіком.\n"
-                    f"🪫 Період без світла: <b>{start_str} — {end_str}</b>\n"
-                    f"🟢 Світло має повернутись о <b>{end_str}</b>\n\n"
-                    f"<i>💡 Встигніть зарядити пристрої та зберегти важливу роботу.</i>"
-                )
-
-    return None
-
-
-# ==============================================================================
-# 8. ГОЛОВНИЙ ЦИКЛ ПЕРЕВІРКИ
-# ==============================================================================
-
+# ---------------------------------------------------------------------------
+# Главная точка входа
+# ---------------------------------------------------------------------------
 def main() -> int:
-    logger.info(
-        "Запуск перевірки ДТЕК для: %s, %s, буд. %s (force=%s)",
-        DTEK_CITY,
-        DTEK_STREET,
-        DTEK_HOUSE,
-        FORCE_NOTIFY,
+    now_dt = now_kyiv()
+    today_key = now_dt.strftime("%Y-%m-%d")
+    tomorrow_key = (now_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+    prev_state = load_prev_state(STATE_FILE)
+
+    # 1. Пробуем официальный сайт ДТЭК
+    dtek = fetch_from_dtek_playwright()
+    fact_obj = dtek.get("fact")
+    source = dtek.get("source") or "dtek"
+
+    # 2. Если расписание с сайта не получили — берём зеркало Baskerville42
+    today_slots, tomorrow_slots, dtek_update_fact = extract_schedules_from_fact(
+        fact_obj, today_key, tomorrow_key
+    )
+    if len(today_slots) != 48:
+        mirror_fact = fetch_from_mirror()
+        if mirror_fact:
+            m_today, m_tomorrow, m_upd = extract_schedules_from_fact(
+                mirror_fact, today_key, tomorrow_key
+            )
+            if len(m_today) == 48:
+                today_slots = m_today
+                tomorrow_slots = m_tomorrow
+                if not dtek_update_fact:
+                    dtek_update_fact = m_upd
+                source = "dtek_ajax+mirror" if dtek.get("house_info") is not None else "mirror"
+
+    # Если даже зеркало не отдало слоты на сегодня — сохраняем предыдущие за ту же дату
+    if len(today_slots) != 48 and prev_state.get("today_key") == today_key:
+        today_slots = prev_state.get("schedule_today", [])
+    if len(tomorrow_slots) != 48 and prev_state.get("tomorrow_key") == tomorrow_key:
+        tomorrow_slots = prev_state.get("schedule_tomorrow", [])
+
+    # 3. Определяем текущий статус отключения
+    if dtek.get("house_info") is not None:
+        outage = classify_house_outage(dtek["house_info"])
+    else:
+        # AJAX getHomeNum был недоступен (например WAF): проверяем активный слот по графику ГПВ
+        active_interval = find_active_slot_interval(today_slots, now_dt)
+        if active_interval:
+            s_t, e_t = active_interval
+            outage = {
+                "is_outage": True,
+                "outage_type": "gpv",
+                "status_title": "Планове відключення (ГПВ)",
+                "reason": "За графіком ГПВ (резервне джерело)",
+                "time_start": s_t,
+                "time_end": e_t,
+                "fact_text": f"За графіком ГПВ • {s_t}–{e_t}",
+            }
+        elif prev_state.get("is_outage") and prev_state.get("outage_type") == "emergency":
+            # Не сбрасываем аварию вслепую, если сайт ДТЭК временно не открылся
+            outage = {
+                "is_outage": True,
+                "outage_type": "emergency",
+                "status_title": prev_state.get("status_title", "Екстрене відключення"),
+                "reason": prev_state.get("reason", ""),
+                "time_start": prev_state.get("time_start", ""),
+                "time_end": prev_state.get("time_end", ""),
+                "fact_text": prev_state.get("fact_text", ""),
+            }
+        else:
+            outage = {
+                "is_outage": False,
+                "outage_type": "none",
+                "status_title": "Світло є",
+                "reason": "",
+                "time_start": "",
+                "time_end": "",
+                "fact_text": "",
+            }
+
+    if not dtek_update_fact and dtek.get("update_ts"):
+        dtek_update_fact = str(dtek["update_ts"])
+
+    # 4. Собираем итоговый снимок (контракт Cloudflare Worker /api/dtek-ingest)
+    snapshot: Dict[str, Any] = {
+        "address": ADDRESS_FULL,
+        "queue": QUEUE_CODE,
+        "queue_label": QUEUE_LABEL,
+        "is_outage": outage["is_outage"],
+        "outage_type": outage["outage_type"],
+        "status_title": outage["status_title"],
+        "reason": outage["reason"],
+        "time_start": outage["time_start"],
+        "time_end": outage["time_end"],
+        "fact_text": outage["fact_text"],
+        "source": source,
+        "checked_at": fmt_dt_short(now_dt),
+        "checked_ts": ts_ms(now_dt),
+        "dtek_update_fact": dtek_update_fact,
+        "today_key": today_key,
+        "tomorrow_key": tomorrow_key,
+        "schedule_today": today_slots,
+        "schedule_tomorrow": tomorrow_slots,
+        "history": [],
+    }
+    snapshot["history"] = update_history(prev_state, snapshot, now_dt)
+
+    print(
+        f"[SUMMARY] source={source} | outage={snapshot['is_outage']} ({snapshot['outage_type']}) | "
+        f"today={format_intervals_uk(today_slots)} | tomorrow_slots={len(tomorrow_slots)}"
     )
 
-    state = load_state()
-    is_first_run = not bool(state)
-
-    tuya_sensor = TuyaPowerSensor()
-    physical_status = tuya_sensor.check_power()
-    if physical_status.enabled:
-        prev_power = state.get("tuya_power_on")
-        if prev_power is not None and prev_power != physical_status.is_power_on:
-            if physical_status.is_power_on:
-                send_telegram_message(
-                    f"🟢 <b>Світло фактично з'явилось!</b> (за даними розетки Tuya)\n"
-                    f"{format_address_line()}\n🕒 {physical_status.checked_at}"
-                )
-            else:
-                send_telegram_message(
-                    f"🔴 <b>Світло фактично зникло!</b> (за даними розетки Tuya)\n"
-                    f"{format_address_line()}\n🕒 {physical_status.checked_at}\n"
-                    f"<i>Перевіряю інформацію на сайті ДТЕК...</i>"
-                )
-        state["tuya_power_on"] = physical_status.is_power_on
-
-    snapshot = fetch_dtek_snapshot()
-    if snapshot is None:
-        logger.warning("Не вдалося отримати дані з ДТЕК у цьому циклі. Тихо спробуємо наступного разу.")
-        return 0
-
-    messages_to_send: list[str] = []
-
-    prev_banner: dict[str, Any] = state.get("banner") or {}
-    prev_active = bool(prev_banner.get("active", False))
-    curr_banner = snapshot.banner
-    end_history: list[str] = state.get("end_date_history", [])
-
-    if curr_banner.active and not prev_active:
-        end_history = [curr_banner.end_date] if curr_banner.end_date else []
-        messages_to_send.append(build_banner_new_message(curr_banner))
-
-    elif curr_banner.active and prev_active:
-        meaningful_changed = (
-            clean_text(prev_banner.get("reason")) != curr_banner.reason
-            or clean_text(prev_banner.get("start_date")) != curr_banner.start_date
-            or clean_text(prev_banner.get("end_date")) != curr_banner.end_date
-        )
-        if meaningful_changed:
-            if curr_banner.end_date and (not end_history or end_history[-1] != curr_banner.end_date):
-                end_history.append(curr_banner.end_date)
-            messages_to_send.append(
-                build_banner_changed_message(prev_banner, curr_banner, end_history)
-            )
-        else:
-            logger.info("Картка відключення не змінилась — не турбуємо.")
-
-    elif not curr_banner.active and prev_active:
-        messages_to_send.append(
-            build_banner_resolved_message(prev_banner, curr_banner.update_timestamp)
-        )
-        end_history = []
-
-    state["banner"] = curr_banner.to_dict()
-    state["end_date_history"] = end_history
-    if snapshot.group_id:
-        state["group_id"] = snapshot.group_id
-
-    prev_schedules: dict[str, Any] = state.get("schedules") or {}
-    changed_dates: list[str] = []
-
-    for date_iso, day_sched in snapshot.schedules.items():
-        prev_day = prev_schedules.get(date_iso) or {}
-        if (
-            prev_day.get("intervals") != day_sched.intervals
-            or prev_day.get("possible_intervals") != day_sched.possible_intervals
-        ):
-            changed_dates.append(date_iso)
-
-    if changed_dates:
-        messages_to_send.append(
-            build_schedule_update_message(
-                snapshot=snapshot,
-                changed_dates=changed_dates,
-                is_initial=is_first_run or not bool(prev_schedules),
-            )
-        )
-
-    if snapshot.schedules:
-        state["schedules"] = {k: v.to_dict() for k, v in snapshot.schedules.items()}
-        if snapshot.fact_update:
-            state["fact_update"] = snapshot.fact_update
-        if snapshot.schedule_source:
-            state["schedule_source"] = snapshot.schedule_source
-
-    warning_msg = check_pre_outage_warning(snapshot, state)
-    if warning_msg:
-        messages_to_send.append(warning_msg)
-
-    if FORCE_NOTIFY:
-        logger.info("Активовано FORCE_NOTIFY — примусово надсилаємо повний актуальний статус.")
-        for msg in build_current_status_messages(snapshot):
-            send_telegram_message(msg, force_loud=True)
-    else:
-        if is_first_run and not messages_to_send:
-            messages_to_send = build_current_status_messages(snapshot)
-        for msg in messages_to_send:
-            send_telegram_message(msg)
-
-    # Обробляємо /start та /status від нових і поточних користувачів
-    process_incoming_bot_commands(snapshot, state)
-
-    state["last_successful_check"] = now_kyiv().isoformat()
-    save_state(state)
-    logger.info("Перевірку завершено успішно.")
+    # 5. Сохраняем бэкап state.json и отправляем в Cloudflare Worker
+    save_state(STATE_FILE, snapshot)
+    push_to_cloudflare(snapshot)
+    print("[DONE] Синхронизация с Cloudflare успешно завершена!")
     return 0
 
 
