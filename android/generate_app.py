@@ -1,32 +1,27 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Генератор нативного Android-приложения «Д10 Світло» v1.1.0 (versionCode = 5)
+Генератор нативного Android-приложения «Д10 Світло» v1.1.1 (versionCode = 6)
 Package: ua.dnipro.d10svitlo
 
-Что включено в v1.1.0:
-- Сохранён оригинальный дизайн v1.0.3 (Material 3 DayNight Light/Dark, мягкая палитра
-  Mint #2A9D8F / Terracotta #C85555 / Ochre #D4A348, 24 кирпичика 12x2 с половинками часов,
-  полная лента свет/нет света с выделением «ЗАРАЗ», отдельная карточка фактов ДТЭК,
-  история 20 событий с кнопкой «Очистити», 3 нижние вкладки).
-- Прямое подключение к Cloudflare Worker: https://d10-svitlo.st-pt.workers.dev/api/state
-- Встроенная строка напряжения в нижней части верхней карточки статуса (целые вольты,
-  бейдж «опит 1 хв / 10 хв / офлайн», сводка «Мін ... • Макс ... В (24 год)»,
-  подпись «низька напруга» / «висока напруга» при выходе за 195-235 В, без выпадающего списка).
-- Автообновление на открытом экране синхронно с сервером по next_poll_sec (1 мин -> 10 мин).
-- Фоновый WorkManager каждые 30 мин + виджет 4x1 Glass с цветным бейджем напряжения.
-- Настройки (4 зелёно-серых тумблера): Сповіщення увімкнено, Попереджати за ~20 хв до ГПВ,
-  Сповіщення про стрибки напруги (195-235 В, не чаще 1 раза в 30 мин), Тихі години вночі (23:00-07:00).
-- Без панели ввода URL и без лишних плашек версий в настройках.
+Что нового в v1.1.1:
+1. Поддержка 2 линий (Лінія 1 / Лінія 2 — Варіант Б сверху под шапкой):
+   - Переключает сразу статус, график 24ч, ленту, виджет 4x1 и предупреждения за ~20 мин.
+   - Автоматически прячется, если ДТЭК вернёт дом на 1 общую очередь.
+   - Показания розетки ATORCH S1BWP общие для обеих линий.
+2. Мягкая палитра «М'яко ★» (комфортный текст #DCE3EE вместо резкого белого,
+   спокойные оттенки кирпичиков и акцентов в тёмной и светлой темах).
+3. Исправлен виджет 4x1 Glass:
+   - Удалён запрещённый в RemoteViews тег <View> (заменён на <ImageView>),
+     из-за которого лаунчер не мог загрузить виджет.
+   - Добавлена автозагрузка свежих данных через SyncWorker при добавлении виджета.
 """
 
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
 
-# Генерируем Android-проект в <корень_репозитория>/android_build (как ожидает build_android_apk.yml)
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASE_DIR = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (REPO_ROOT / "android_build")
 
@@ -81,8 +76,7 @@ FILES["build.gradle.kts"] = """plugins {
 }
 """
 
-FILES["app/proguard-rules.pro"] = """# Keep app classes cleanly
--keep class ua.dnipro.d10svitlo.** { *; }
+FILES["app/proguard-rules.pro"] = """-keep class ua.dnipro.d10svitlo.** { *; }
 """
 
 FILES["app/build.gradle.kts"] = """plugins {
@@ -98,8 +92,8 @@ android {
         applicationId = "ua.dnipro.d10svitlo"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.1.0"
+        versionCode = 6
+        versionName = "1.1.1"
     }
 
     buildTypes {
@@ -181,87 +175,91 @@ FILES["app/src/main/AndroidManifest.xml"] = """<?xml version="1.0" encoding="utf
 """
 
 # ---------------------------------------------------------------------------
-# 3. Ресурсы: strings, colors (Light + Dark), themes, adaptive icon, drawables
+# 3. Ресурсы: strings, мягкая палитра «М'яко ★» (Light + Dark), themes, drawables
 # ---------------------------------------------------------------------------
 FILES["app/src/main/res/values/strings.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Д10 Світло</string>
     <string name="widget_name">Д10 Світло • Статус і напруга</string>
-    <string name="widget_desc">Статус світла ДТЕК (Черга 17.1) та поточна напруга вдома</string>
+    <string name="widget_desc">Статус світла ДТЕК (Лінія 1 / 2) та поточна напруга вдома</string>
 </resources>
 """
 
 FILES["app/src/main/res/values/colors.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Светлая тема -->
-    <color name="bg_screen">#F2F5FA</color>
-    <color name="bg_card">#FFFFFF</color>
-    <color name="bg_inner">#E9EEF6</color>
-    <color name="bg_nav">#FFFFFF</color>
-    <color name="bg_volt_strip">#F7F9FC</color>
-    <color name="stroke_card">#DCE3EE</color>
-    <color name="divider_subtle">#E4EAF3</color>
-    <color name="text_primary">#0F172A</color>
-    <color name="text_secondary">#64748B</color>
-    <color name="text_muted">#94A3B8</color>
-    <color name="brick_current_ring">#0F172A</color>
+    <!-- Светлая тема — палитра «М'яко ★» -->
+    <color name="bg_screen">#F1F4F8</color>
+    <color name="bg_card">#FAFBFD</color>
+    <color name="bg_inner">#E4EAF2</color>
+    <color name="bg_nav">#FAFBFD</color>
+    <color name="bg_volt_strip">#EAEFF5</color>
+    <color name="stroke_card">#D9E1EC</color>
+    <color name="divider_subtle">#E3E9F1</color>
+    <color name="text_primary">#243042</color>
+    <color name="text_secondary">#66758A</color>
+    <color name="text_muted">#8B98AB</color>
+    <color name="brick_current_ring">#243042</color>
+    <color name="brick_text">#F8FAFC</color>
 
-    <!-- Семантическая палитра -->
-    <color name="mint">#2A9D8F</color>
-    <color name="terracotta">#C85555</color>
-    <color name="terracotta_text">#C85555</color>
-    <color name="ochre">#D4A348</color>
-    <color name="volt_green">#16A34A</color>
-    <color name="volt_red">#EF4444</color>
-    <color name="volt_gray">#64748B</color>
-    <color name="switch_on">#22C55E</color>
+    <!-- Мягкая семантическая палитра -->
+    <color name="mint">#2F8F84</color>
+    <color name="mint_text">#2A8278</color>
+    <color name="terracotta">#BA5C5C</color>
+    <color name="terracotta_text">#B55757</color>
+    <color name="ochre">#C29848</color>
+    <color name="volt_green">#2E9958</color>
+    <color name="volt_red">#D45B5B</color>
+    <color name="volt_gray">#6E7C90</color>
+    <color name="switch_on">#2E9958</color>
     <color name="switch_off">#94A3B8</color>
 
     <!-- Виджет Glass (светлая тема) -->
-    <color name="widget_bg">#E6FFFFFF</color>
-    <color name="widget_stroke">#D6E0EE</color>
-    <color name="widget_text_primary">#0F172A</color>
-    <color name="widget_text_secondary">#475569</color>
-    <color name="widget_pill_green_bg">#2216A34A</color>
-    <color name="widget_pill_red_bg">#22EF4444</color>
-    <color name="widget_pill_gray_bg">#2264748B</color>
+    <color name="widget_bg">#EBF6F8FB</color>
+    <color name="widget_stroke">#D5DEE9</color>
+    <color name="widget_text_primary">#243042</color>
+    <color name="widget_text_secondary">#5B6B80</color>
+    <color name="widget_pill_green_bg">#222E9958</color>
+    <color name="widget_pill_red_bg">#22D45B5B</color>
+    <color name="widget_pill_gray_bg">#226E7C90</color>
 </resources>
 """
 
 FILES["app/src/main/res/values-night/colors.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Тёмная тема (1-в-1 как в v1.0.3) -->
+    <!-- Тёмная тема — палитра «М'яко ★» (спокойная для глаз) -->
     <color name="bg_screen">#121829</color>
-    <color name="bg_card">#1B2338</color>
-    <color name="bg_inner">#232C44</color>
-    <color name="bg_nav">#171E31</color>
-    <color name="bg_volt_strip">#151C2E</color>
-    <color name="stroke_card">#2B3654</color>
-    <color name="divider_subtle">#27314D</color>
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#94A3B8</color>
-    <color name="text_muted">#74849E</color>
-    <color name="brick_current_ring">#FFFFFF</color>
+    <color name="bg_card">#1A2236</color>
+    <color name="bg_inner">#222B42</color>
+    <color name="bg_nav">#161D30</color>
+    <color name="bg_volt_strip">#141B2D</color>
+    <color name="stroke_card">#28334D</color>
+    <color name="divider_subtle">#232D45</color>
+    <color name="text_primary">#DCE3EE</color>
+    <color name="text_secondary">#8B99B0</color>
+    <color name="text_muted">#697791</color>
+    <color name="brick_current_ring">#DCE3EE</color>
+    <color name="brick_text">#EBF0F7</color>
 
-    <!-- Семантическая палитра -->
-    <color name="mint">#2A9D8F</color>
-    <color name="terracotta">#C85555</color>
-    <color name="terracotta_text">#E06C6C</color>
-    <color name="ochre">#D4A348</color>
-    <color name="volt_green">#22C55E</color>
-    <color name="volt_red">#EF4444</color>
-    <color name="volt_gray">#9CA3AF</color>
-    <color name="switch_on">#22C55E</color>
+    <!-- Мягкая семантическая палитра -->
+    <color name="mint">#2D8A80</color>
+    <color name="mint_text">#4CA89E</color>
+    <color name="terracotta">#B55757</color>
+    <color name="terracotta_text">#D27979</color>
+    <color name="ochre">#C29A4E</color>
+    <color name="volt_green">#46B975</color>
+    <color name="volt_red">#E06C6C</color>
+    <color name="volt_gray">#8B96A8</color>
+    <color name="switch_on">#46B975</color>
     <color name="switch_off">#475569</color>
 
     <!-- Виджет Glass (тёмная тема) -->
-    <color name="widget_bg">#D91B2338</color>
-    <color name="widget_stroke">#40FFFFFF</color>
-    <color name="widget_text_primary">#FFFFFF</color>
-    <color name="widget_text_secondary">#CBD5E1</color>
-    <color name="widget_pill_green_bg">#3322C55E</color>
-    <color name="widget_pill_red_bg">#33EF4444</color>
-    <color name="widget_pill_gray_bg">#4064748B</color>
+    <color name="widget_bg">#E01A2236</color>
+    <color name="widget_stroke">#30CBD5E1</color>
+    <color name="widget_text_primary">#DCE3EE</color>
+    <color name="widget_text_secondary">#8B99B0</color>
+    <color name="widget_pill_green_bg">#2946B975</color>
+    <color name="widget_pill_red_bg">#29E06C6C</color>
+    <color name="widget_pill_gray_bg">#3364748B</color>
 </resources>
 """
 
@@ -325,25 +323,22 @@ FILES["app/src/main/res/drawable/ic_launcher_foreground.xml"] = """<?xml version
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Светящийся контур круга -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#2A9D8F"
+        android:strokeColor="#2D8A80"
         android:strokeWidth="2.5"
         android:pathData="M54,22 A32,32 0 1,1 53.99,22 Z" />
-    <!-- Молния по центру -->
     <path
-        android:fillColor="#F59E0B"
+        android:fillColor="#E5A23C"
         android:pathData="M58,28 L37,57 L52,57 L47,80 L71,50 L56,50 Z" />
-    <!-- Акцентная искра -->
     <path
-        android:fillColor="#2A9D8F"
+        android:fillColor="#2D8A80"
         android:pathData="M58,28 L56,50 L71,50 Z"
         android:fillAlpha="0.35" />
 </vector>
 """
 
-# Drawables для карточек, кнопок, сегментов, виджета и иконок
+# Drawables
 FILES["app/src/main/res/drawable/bg_card.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="@color/bg_card" />
@@ -396,9 +391,17 @@ FILES["app/src/main/res/drawable/bg_segment_active.xml"] = """<?xml version="1.0
 </shape>
 """
 
+FILES["app/src/main/res/drawable/bg_line_active.xml"] = """<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/bg_inner" />
+    <stroke android:width="1dp" android:color="@color/stroke_card" />
+    <corners android:radius="13dp" />
+</shape>
+"""
+
 FILES["app/src/main/res/drawable/bg_now_row_off.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#24C85555" />
+    <solid android:color="#22B55757" />
     <stroke android:width="1.2dp" android:color="@color/terracotta" />
     <corners android:radius="12dp" />
 </shape>
@@ -406,7 +409,7 @@ FILES["app/src/main/res/drawable/bg_now_row_off.xml"] = """<?xml version="1.0" e
 
 FILES["app/src/main/res/drawable/bg_now_row_on.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#242A9D8F" />
+    <solid android:color="#222D8A80" />
     <stroke android:width="1.2dp" android:color="@color/mint" />
     <corners android:radius="12dp" />
 </shape>
@@ -414,6 +417,7 @@ FILES["app/src/main/res/drawable/bg_now_row_on.xml"] = """<?xml version="1.0" en
 
 FILES["app/src/main/res/drawable/bg_bar_mint.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <size android:width="4dp" android:height="38dp" />
     <solid android:color="@color/mint" />
     <corners android:radius="4dp" />
 </shape>
@@ -421,6 +425,7 @@ FILES["app/src/main/res/drawable/bg_bar_mint.xml"] = """<?xml version="1.0" enco
 
 FILES["app/src/main/res/drawable/bg_bar_terracotta.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <size android:width="4dp" android:height="38dp" />
     <solid android:color="@color/terracotta" />
     <corners android:radius="4dp" />
 </shape>
@@ -428,6 +433,7 @@ FILES["app/src/main/res/drawable/bg_bar_terracotta.xml"] = """<?xml version="1.0
 
 FILES["app/src/main/res/drawable/bg_bar_red.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <size android:width="4dp" android:height="38dp" />
     <solid android:color="@color/volt_red" />
     <corners android:radius="4dp" />
 </shape>
@@ -534,12 +540,13 @@ FILES["app/src/main/res/drawable/ic_notif_bolt.xml"] = """<?xml version="1.0" en
 """
 
 # ---------------------------------------------------------------------------
-# 4. XML-конфигурация и макеты: activity_main.xml + widget_svitlo.xml
+# 4. XML-конфигурация виджета (100% RemoteViews-совместимый без <View>!)
 # ---------------------------------------------------------------------------
 FILES["app/src/main/res/xml/widget_svitlo_info.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_desc"
     android:initialLayout="@layout/widget_svitlo"
+    android:previewLayout="@layout/widget_svitlo"
     android:minWidth="250dp"
     android:minHeight="48dp"
     android:targetCellWidth="4"
@@ -562,11 +569,14 @@ FILES["app/src/main/res/layout/widget_svitlo.xml"] = """<?xml version="1.0" enco
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
-    <View
+    <!-- ВАЖНО: именно ImageView (а не View!), т.к. RemoteViews запрещает android.view.View -->
+    <ImageView
         android:id="@+id/w_status_bar"
         android:layout_width="4dp"
-        android:layout_height="36dp"
-        android:background="@drawable/bg_bar_mint" />
+        android:layout_height="38dp"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/bg_bar_mint" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -582,9 +592,9 @@ FILES["app/src/main/res/layout/widget_svitlo.xml"] = """<?xml version="1.0" enco
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Світло є"
+            android:text="Д10 Світло"
             android:textColor="@color/widget_text_primary"
-            android:textSize="14sp"
+            android:textSize="13.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -594,7 +604,7 @@ FILES["app/src/main/res/layout/widget_svitlo.xml"] = """<?xml version="1.0" enco
             android:layout_marginTop="1dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Черга 17.1 • пров. Добровольців, 10"
+            android:text="пров. Добровольців, 10"
             android:textColor="@color/widget_text_secondary"
             android:textSize="11sp" />
     </LinearLayout>
@@ -616,7 +626,7 @@ FILES["app/src/main/res/layout/widget_svitlo.xml"] = """<?xml version="1.0" enco
             android:paddingBottom="3dp"
             android:text="викл / фаза"
             android:textColor="@color/volt_gray"
-            android:textSize="12sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -639,7 +649,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
     android:background="@color/bg_screen"
     android:orientation="vertical">
 
-    <!-- ВЕРХНЯЯ ШАПКА (1-в-1 как на Фото 1 и Фото 2) -->
+    <!-- ВЕРХНЯЯ ШАПКА -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -653,8 +663,9 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:alpha="0.9"
             android:text="⚡"
-            android:textSize="18sp" />
+            android:textSize="17sp" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -662,7 +673,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
             android:layout_marginStart="6dp"
             android:text="Д10 Світло"
             android:textColor="@color/text_primary"
-            android:textSize="20sp"
+            android:textSize="19.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -675,7 +686,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
             android:paddingEnd="10dp"
             android:paddingTop="3dp"
             android:paddingBottom="3dp"
-            android:text="Черга 17.1"
+            android:text="Лінія 1"
             android:textColor="@color/text_secondary"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -733,6 +744,82 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
+                    <!-- ВАРИАНТ Б: ПЕРЕКЛЮЧАТЕЛЬ «ЛІНІЯ 1 / ЛІНІЯ 2» (автоскрытие при 1 линии) -->
+                    <LinearLayout
+                        android:id="@+id/card_line_switcher"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="horizontal"
+                        android:padding="4dp"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/btn_line_1"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_line_active"
+                            android:gravity="center"
+                            android:orientation="horizontal"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp">
+
+                            <View
+                                android:id="@+id/dot_line_1"
+                                android:layout_width="8dp"
+                                android:layout_height="8dp"
+                                android:background="@drawable/dot_mint" />
+
+                            <TextView
+                                android:id="@+id/tv_line_1"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="Лінія 1"
+                                android:textColor="@color/text_primary"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/btn_line_2"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="4dp"
+                            android:gravity="center"
+                            android:orientation="horizontal"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp"
+                            android:paddingStart="6dp"
+                            android:paddingEnd="6dp">
+
+                            <View
+                                android:id="@+id/dot_line_2"
+                                android:layout_width="8dp"
+                                android:layout_height="8dp"
+                                android:background="@drawable/dot_mint" />
+
+                            <TextView
+                                android:id="@+id/tv_line_2"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:text="Лінія 2"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
                     <!-- 1. ВЕРХНЯЯ КАРТОЧКА СТАТУСА + ВСТРОЕННАЯ СТРОКА НАПРЯЖЕНИЯ -->
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -740,7 +827,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                         android:background="@drawable/bg_card"
                         android:orientation="vertical">
 
-                        <!-- Верхняя зона статуса ДТЭК -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -782,7 +868,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                                         android:ellipsize="end"
                                         android:maxLines="1"
                                         android:text="Завантаження..."
-                                        android:textColor="@color/mint"
+                                        android:textColor="@color/mint_text"
                                         android:textSize="14sp"
                                         android:textStyle="bold" />
 
@@ -801,9 +887,9 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="3dp"
-                                    android:text="Отримання даних ДТЕК • Черга 17.1"
+                                    android:text="Отримання даних ДТЕК..."
                                     android:textColor="@color/text_primary"
-                                    android:textSize="14sp"
+                                    android:textSize="13.5sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -817,13 +903,12 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                             </LinearLayout>
                         </LinearLayout>
 
-                        <!-- Тонкий разделитель -->
                         <View
                             android:layout_width="match_parent"
                             android:layout_height="1dp"
                             android:background="@color/divider_subtle" />
 
-                        <!-- Нижняя встроенная строка напряжения (БЕЗ выпадающего списка) -->
+                        <!-- Встроенная строка напряжения (общая для обеих линий, без выпадающего списка) -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -897,7 +982,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                                     android:maxWidth="136dp"
                                     android:text="—"
                                     android:textColor="@color/volt_gray"
-                                    android:textSize="19sp"
+                                    android:textSize="18.5sp"
                                     android:textStyle="bold" />
 
                                 <TextView
@@ -914,7 +999,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                         </LinearLayout>
                     </LinearLayout>
 
-                    <!-- 2. ОТДЕЛЬНАЯ КАРТОЧКА ФАКТОВ ДТЭК (видна только при отключении) -->
+                    <!-- 2. ОТДЕЛЬНАЯ КАРТОЧКА ФАКТОВ ДТЭК -->
                     <LinearLayout
                         android:id="@+id/card_fact"
                         android:layout_width="match_parent"
@@ -987,7 +1072,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                         </LinearLayout>
                     </LinearLayout>
 
-                    <!-- 3. КАРТОЧКА ГРАФИКА: 24 КИРПИЧИКА 12×2 + ПОЛНАЯ ЛЕНТА -->
+                    <!-- 3. КАРТОЧКА ГРАФИКА -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -996,7 +1081,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                         android:orientation="vertical"
                         android:padding="14dp">
 
-                        <!-- Переключатель Сьогодні / Завтра -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -1018,7 +1102,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                                 android:paddingStart="6dp"
                                 android:paddingEnd="6dp"
                                 android:text="Сьогодні"
-                                android:textColor="#FFFFFF"
+                                android:textColor="@color/brick_text"
                                 android:textSize="12sp"
                                 android:textStyle="bold" />
 
@@ -1040,7 +1124,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                                 android:textStyle="bold" />
                         </LinearLayout>
 
-                        <!-- Сводка часов света / без света + рамка = зараз -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -1097,22 +1180,20 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                                 android:textSize="11sp" />
                         </LinearLayout>
 
-                        <!-- Сетка кирпичиков: 2 ряда по 12 часов (0..11 и 12..23) -->
                         <LinearLayout
                             android:id="@+id/bricks_row_1"
                             android:layout_width="match_parent"
-                            android:layout_height="30dp"
+                            android:layout_height="29dp"
                             android:layout_marginTop="10dp"
                             android:orientation="horizontal" />
 
                         <LinearLayout
                             android:id="@+id/bricks_row_2"
                             android:layout_width="match_parent"
-                            android:layout_height="30dp"
+                            android:layout_height="29dp"
                             android:layout_marginTop="4dp"
                             android:orientation="horizontal" />
 
-                        <!-- Легенда -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -1156,7 +1237,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                                 android:textSize="11sp" />
                         </LinearLayout>
 
-                        <!-- Полная лента интервалов дня -->
                         <LinearLayout
                             android:id="@+id/timeline_container"
                             android:layout_width="match_parent"
@@ -1164,7 +1244,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                             android:layout_marginTop="12dp"
                             android:orientation="vertical" />
 
-                        <!-- Время обновления графика ДТЭК -->
                         <TextView
                             android:id="@+id/tv_dtek_updated"
                             android:layout_width="match_parent"
@@ -1233,7 +1312,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
             </LinearLayout>
         </ScrollView>
 
-        <!-- ==================== ВКЛАДКА 3: НАЛАШТУВАННЯ (Фото 3) ==================== -->
+        <!-- ==================== ВКЛАДКА 3: НАЛАШТУВАННЯ ==================== -->
         <ScrollView
             android:id="@+id/tab_settings"
             android:layout_width="match_parent"
@@ -1261,7 +1340,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
-                <!-- Тумблер 1 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1306,7 +1384,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                     android:layout_marginBottom="14dp"
                     android:background="@color/divider_subtle" />
 
-                <!-- Тумблер 2 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1332,7 +1409,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="За ~20 хв до планового слота ГПВ"
+                            android:text="За ~20 хв до планового слота ГПВ обраної лінії"
                             android:textColor="@color/text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -1350,7 +1427,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                     android:layout_marginBottom="14dp"
                     android:background="@color/divider_subtle" />
 
-                <!-- Тумблер 3 -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1394,7 +1470,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                     android:layout_marginBottom="14dp"
                     android:background="@color/divider_subtle" />
 
-                <!-- Тумблер 4: Тихі години -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1431,7 +1506,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                         android:layout_height="wrap_content" />
                 </LinearLayout>
 
-                <!-- Выбор времени тихих часов -->
                 <LinearLayout
                     android:id="@+id/layout_quiet_times"
                     android:layout_width="match_parent"
@@ -1515,13 +1589,12 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
         </ScrollView>
     </FrameLayout>
 
-    <!-- РАЗДЕЛИТЕЛЬ НАД НИЖНЕЙ НАВИГАЦИЕЙ -->
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="@color/stroke_card" />
 
-    <!-- НИЖНЯЯ НАВИГАЦИЯ (3 вкладки как на Фото 1 и Фото 2) -->
+    <!-- НИЖНЯЯ НАВИГАЦИЯ -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -1542,8 +1615,9 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:alpha="0.9"
                 android:text="⚡"
-                android:textSize="16sp" />
+                android:textSize="15.5sp" />
 
             <TextView
                 android:id="@+id/nav_home_label"
@@ -1551,7 +1625,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:text="Світло"
-                android:textColor="@color/mint"
+                android:textColor="@color/mint_text"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -1568,8 +1642,9 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:alpha="0.85"
                 android:text="📜"
-                android:textSize="16sp" />
+                android:textSize="15.5sp" />
 
             <TextView
                 android:id="@+id/nav_history_label"
@@ -1594,8 +1669,9 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:alpha="0.85"
                 android:text="⚙️"
-                android:textSize="16sp" />
+                android:textSize="15.5sp" />
 
             <TextView
                 android:id="@+id/nav_settings_label"
@@ -1613,8 +1689,7 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
 """
 
 # ---------------------------------------------------------------------------
-# 5. Kotlin исходники: Models, Prefs, ApiClient, NotificationHelper,
-#    SyncWorker, HourBrickView, SvitloWidgetProvider, MainActivity
+# 5. Kotlin исходники
 # ---------------------------------------------------------------------------
 PKG_PATH = "app/src/main/java/ua/dnipro/d10svitlo"
 
@@ -1636,6 +1711,22 @@ data class HistoryItem(
     val details: String
 )
 
+data class PowerLineSchedule(
+    val id: Int,
+    val label: String,
+    val queue: String,
+    val queueLabel: String,
+    val scheduleToday: List<String>,
+    val scheduleTomorrow: List<String>
+)
+
+data class LineLiveStatus(
+    val isOutage: Boolean,
+    val isEmergency: Boolean,
+    val untilTime: String,
+    val nextOffStart: String
+)
+
 data class DtekState(
     val address: String,
     val queue: String,
@@ -1655,8 +1746,16 @@ data class DtekState(
     val tomorrowKey: String,
     val scheduleToday: List<String>,
     val scheduleTomorrow: List<String>,
+    val lines: List<PowerLineSchedule>,
     val history: List<HistoryItem>
-)
+) {
+    fun getSelectedLine(index: Int): PowerLineSchedule {
+        if (lines.isEmpty()) {
+            return PowerLineSchedule(1, "Лінія 1", queue, queueLabel, scheduleToday, scheduleTomorrow)
+        }
+        return lines[index.coerceIn(0, lines.lastIndex)]
+    }
+}
 
 data class VoltageState(
     val online: Boolean,
@@ -1719,10 +1818,45 @@ object StateParser {
             )
         }
 
+        val fallbackQueue = dObj.optString("queue", "GPV17.1")
+        val fallbackQueueLabel = dObj.optString("queue_label", "Черга 17.1")
+        val fallbackToday = parseSlots(dObj.optJSONArray("schedule_today"))
+        val fallbackTomorrow = parseSlots(dObj.optJSONArray("schedule_tomorrow"))
+
+        val linesList = mutableListOf<PowerLineSchedule>()
+        val linesArr = dObj.optJSONArray("lines")
+        if (linesArr != null && linesArr.length() > 0) {
+            for (i in 0 until linesArr.length()) {
+                val lo = linesArr.optJSONObject(i) ?: continue
+                linesList.add(
+                    PowerLineSchedule(
+                        id = lo.optInt("id", i + 1),
+                        label = lo.optString("label", "Лінія ${i + 1}"),
+                        queue = lo.optString("queue", fallbackQueue),
+                        queueLabel = lo.optString("queue_label", fallbackQueueLabel),
+                        scheduleToday = parseSlots(lo.optJSONArray("schedule_today")),
+                        scheduleTomorrow = parseSlots(lo.optJSONArray("schedule_tomorrow"))
+                    )
+                )
+            }
+        }
+        if (linesList.isEmpty()) {
+            linesList.add(
+                PowerLineSchedule(
+                    id = 1,
+                    label = "Лінія 1",
+                    queue = fallbackQueue,
+                    queueLabel = fallbackQueueLabel,
+                    scheduleToday = fallbackToday,
+                    scheduleTomorrow = fallbackTomorrow
+                )
+            )
+        }
+
         val dtek = DtekState(
             address = dObj.optString("address", "м. Дніпро, пров. Добровольців, 10"),
-            queue = dObj.optString("queue", "GPV17.1"),
-            queueLabel = dObj.optString("queue_label", "Черга 17.1"),
+            queue = fallbackQueue,
+            queueLabel = fallbackQueueLabel,
             isOutage = dObj.optBoolean("is_outage", false),
             outageType = dObj.optString("outage_type", "none"),
             statusTitle = dObj.optString("status_title", "Світло є"),
@@ -1736,8 +1870,9 @@ object StateParser {
             dtekUpdateFact = dObj.optString("dtek_update_fact", ""),
             todayKey = dObj.optString("today_key", ScheduleHelper.todayKeyKyiv()),
             tomorrowKey = dObj.optString("tomorrow_key", ""),
-            scheduleToday = parseSlots(dObj.optJSONArray("schedule_today")),
-            scheduleTomorrow = parseSlots(dObj.optJSONArray("schedule_tomorrow")),
+            scheduleToday = fallbackToday,
+            scheduleTomorrow = fallbackTomorrow,
+            lines = linesList,
             history = histList
         )
 
@@ -1872,20 +2007,77 @@ object ScheduleHelper {
         return kyivCalendar(tsMs).get(Calendar.HOUR_OF_DAY)
     }
 
-    fun findNextOffStart(dtek: DtekState, nowMs: Long = System.currentTimeMillis()): NextOffInfo? {
+    /**
+     * Вычисляет живой статус конкретной линии (Лінія 1 / Лінія 2):
+     * - если активна реальная авария ДТЭК -> Аварія;
+     * - иначе опирается на собственный график этой линии в текущий час.
+     */
+    fun computeLineStatus(dtek: DtekState, line: PowerLineSchedule, nowMs: Long = System.currentTimeMillis()): LineLiveStatus {
+        if (dtek.isOutage && dtek.outageType == "emergency") {
+            return LineLiveStatus(
+                isOutage = true,
+                isEmergency = true,
+                untilTime = extractShortTime(dtek.timeEnd),
+                nextOffStart = ""
+            )
+        }
+
+        val todayKey = todayKeyKyiv(nowMs)
+        val slots = if (dtek.todayKey == todayKey && line.scheduleToday.size == 48) {
+            line.scheduleToday
+        } else {
+            emptyList()
+        }
+
+        if (slots.size == 48) {
+            val curSlot = currentSlotIndexKyiv(nowMs)
+            if (normalizeSlot(slots[curSlot]) == "no") {
+                var e = curSlot + 1
+                while (e < 48 && normalizeSlot(slots[e]) == "no") e++
+                val slotEnd = slotToHHMM(e)
+                val endVal = if (dtek.lines.size <= 1 && dtek.isOutage && dtek.timeEnd.isNotBlank()) {
+                    extractShortTime(dtek.timeEnd)
+                } else {
+                    slotEnd
+                }
+                return LineLiveStatus(isOutage = true, isEmergency = false, untilTime = endVal, nextOffStart = "")
+            } else {
+                val nextOff = findNextOffStartForLine(dtek.todayKey, dtek.tomorrowKey, line, nowMs)
+                val nextStart = if (nextOff != null && nextOff.dayKey == dtek.todayKey) nextOff.startHHMM else ""
+                return LineLiveStatus(isOutage = false, isEmergency = false, untilTime = "", nextOffStart = nextStart)
+            }
+        }
+
+        if (dtek.lines.size <= 1 && dtek.isOutage) {
+            return LineLiveStatus(
+                isOutage = true,
+                isEmergency = false,
+                untilTime = extractShortTime(dtek.timeEnd),
+                nextOffStart = ""
+            )
+        }
+
+        return LineLiveStatus(isOutage = false, isEmergency = false, untilTime = "", nextOffStart = "")
+    }
+
+    fun findNextOffStartForLine(
+        dtekTodayKey: String,
+        dtekTomorrowKey: String,
+        line: PowerLineSchedule,
+        nowMs: Long = System.currentTimeMillis()
+    ): NextOffInfo? {
         val cal = kyivCalendar(nowMs)
         val nowMinOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         val curSlot = nowMinOfDay / 30
         val todayKey = todayKeyKyiv(nowMs)
 
-        val todaySlots = if (dtek.todayKey == todayKey && dtek.scheduleToday.size == 48) {
-            dtek.scheduleToday
+        val todaySlots = if (dtekTodayKey == todayKey && line.scheduleToday.size == 48) {
+            line.scheduleToday
         } else {
             emptyList()
         }
-        val tomorrowSlots = if (dtek.scheduleTomorrow.size == 48) dtek.scheduleTomorrow else emptyList()
+        val tomorrowSlots = if (line.scheduleTomorrow.size == 48) line.scheduleTomorrow else emptyList()
 
-        // Проверяем остаток сегодняшнего дня
         if (todaySlots.size == 48) {
             for (i in (curSlot + 1) until 48) {
                 val curIsOff = normalizeSlot(todaySlots[i]) == "no"
@@ -1893,13 +2085,12 @@ object ScheduleHelper {
                 if (curIsOff && !prevIsOff) {
                     val minsUntil = i * 30 - nowMinOfDay
                     if (minsUntil > 0) {
-                        return NextOffInfo(dtek.todayKey, i, slotToHHMM(i), minsUntil)
+                        return NextOffInfo(dtekTodayKey, i, slotToHHMM(i), minsUntil)
                     }
                 }
             }
         }
 
-        // Проверяем завтрашний день
         if (tomorrowSlots.size == 48) {
             val prevLastOff = todaySlots.size == 48 && normalizeSlot(todaySlots[47]) == "no"
             for (i in 0 until 48) {
@@ -1908,7 +2099,7 @@ object ScheduleHelper {
                 if (curIsOff && !prevIsOff) {
                     val minsUntil = (48 * 30 - nowMinOfDay) + i * 30
                     if (minsUntil > 0) {
-                        return NextOffInfo(dtek.tomorrowKey.ifBlank { "tomorrow" }, i, slotToHHMM(i), minsUntil)
+                        return NextOffInfo(dtekTomorrowKey.ifBlank { "tomorrow" }, i, slotToHHMM(i), minsUntil)
                     }
                 }
             }
@@ -1935,6 +2126,14 @@ class Prefs(context: Context) {
     var cachedStateJson: String?
         get() = sp.getString("cached_state_json", null)
         set(value) = sp.edit().putString("cached_state_json", value).apply()
+
+    var lastCachedTs: Long
+        get() = sp.getLong("last_cached_ts", 0L)
+        set(value) = sp.edit().putLong("last_cached_ts", value).apply()
+
+    var selectedLineIndex: Int
+        get() = sp.getInt("selected_line_index", 0)
+        set(value) = sp.edit().putInt("selected_line_index", value.coerceAtLeast(0)).apply()
 
     var notifMaster: Boolean
         get() = sp.getBoolean("notif_master", true)
@@ -2021,7 +2220,7 @@ object ApiClient {
             connectTimeout = 12000
             readTimeout = 15000
             useCaches = false
-            setRequestProperty("User-Agent", "D10Svitlo-Android/1.1.0")
+            setRequestProperty("User-Agent", "D10Svitlo-Android/1.1.1")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-cache")
         }
@@ -2088,28 +2287,29 @@ object NotificationHelper {
         ensureChannels(context)
 
         val d = cur.dtek
-        val outageSig = "${d.isOutage}|${d.outageType}|${d.timeEnd}"
-        val todaySig = "${d.todayKey}|${d.scheduleToday.joinToString("")}"
-        val tomorrowSig = "${d.tomorrowKey}|${d.scheduleTomorrow.joinToString("")}"
+        val activeLine = d.getSelectedLine(prefs.selectedLineIndex)
+        val lineTag = if (d.lines.size > 1) activeLine.label else activeLine.queueLabel
 
-        // Первая инициализация кэша: запоминаем подписи, чтобы не слать ложное уведомление
+        val outageSig = "${d.isOutage}|${d.outageType}|${d.timeEnd}"
+        val todaySig = "${d.todayKey}|${activeLine.queue}|${activeLine.scheduleToday.joinToString("")}"
+        val tomorrowSig = "${d.tomorrowKey}|${activeLine.queue}|${activeLine.scheduleTomorrow.joinToString("")}"
+
         if (prev == null && prefs.lastNotifiedOutageSig.isBlank()) {
             prefs.lastNotifiedOutageSig = outageSig
-            if (d.scheduleToday.size == 48) prefs.lastNotifiedSchedTodaySig = todaySig
-            if (d.scheduleTomorrow.size == 48) prefs.lastNotifiedSchedTomorrowSig = tomorrowSig
+            if (activeLine.scheduleToday.size == 48) prefs.lastNotifiedSchedTodaySig = todaySig
+            if (activeLine.scheduleTomorrow.size == 48) prefs.lastNotifiedSchedTomorrowSig = tomorrowSig
             return
         }
 
         if (!prefs.notifMaster) {
             prefs.lastNotifiedOutageSig = outageSig
-            if (d.scheduleToday.size == 48) prefs.lastNotifiedSchedTodaySig = todaySig
-            if (d.scheduleTomorrow.size == 48) prefs.lastNotifiedSchedTomorrowSig = tomorrowSig
+            if (activeLine.scheduleToday.size == 48) prefs.lastNotifiedSchedTodaySig = todaySig
+            if (activeLine.scheduleTomorrow.size == 48) prefs.lastNotifiedSchedTomorrowSig = tomorrowSig
             return
         }
 
         val silent = prefs.isQuietNow()
 
-        // 1. Изменения статуса ДТЭК (без спама от розетки!)
         if (prefs.lastNotifiedOutageSig.isNotBlank() && prefs.lastNotifiedOutageSig != outageSig) {
             val title = when {
                 d.isOutage && d.outageType == "emergency" -> "🚨 ДТЕК: Екстрене відключення"
@@ -2128,47 +2328,47 @@ object NotificationHelper {
         }
         prefs.lastNotifiedOutageSig = outageSig
 
-        // 2. Изменение графика на сегодня или завтра
-        if (d.scheduleToday.size == 48) {
+        if (activeLine.scheduleToday.size == 48) {
             val prevSig = prefs.lastNotifiedSchedTodaySig
-            if (prevSig.isNotBlank() && prevSig.startsWith("${d.todayKey}|") && prevSig != todaySig) {
+            if (prevSig.isNotBlank() && prevSig.startsWith("${d.todayKey}|${activeLine.queue}|") && prevSig != todaySig) {
                 sendNotification(
                     context,
                     1002,
-                    "📅 Оновлено графік на сьогодні",
-                    "Відключення: ${ScheduleHelper.formatOffIntervalsShort(d.scheduleToday)}",
+                    "📅 Оновлено графік ($lineTag)",
+                    "Сьогодні: ${ScheduleHelper.formatOffIntervalsShort(activeLine.scheduleToday)}",
                     silent
                 )
             }
             prefs.lastNotifiedSchedTodaySig = todaySig
         }
 
-        if (d.scheduleTomorrow.size == 48) {
+        if (activeLine.scheduleTomorrow.size == 48) {
             val prevTom = prefs.lastNotifiedSchedTomorrowSig
             if (prevTom.isNotBlank() && prevTom != tomorrowSig) {
-                val isNew = !prevTom.startsWith("${d.tomorrowKey}|")
+                val isNew = !prevTom.startsWith("${d.tomorrowKey}|${activeLine.queue}|")
                 sendNotification(
                     context,
                     1003,
-                    if (isNew) "📅 З'явився графік на завтра" else "📅 Оновлено графік на завтра",
-                    "Відключення: ${ScheduleHelper.formatOffIntervalsShort(d.scheduleTomorrow)}",
+                    if (isNew) "📅 З'явився графік на завтра ($lineTag)" else "📅 Оновлено графік на завтра ($lineTag)",
+                    "Відключення: ${ScheduleHelper.formatOffIntervalsShort(activeLine.scheduleTomorrow)}",
                     silent
                 )
             }
             prefs.lastNotifiedSchedTomorrowSig = tomorrowSig
         }
 
-        // 3. Предупреждение за ~20 минут до планового слота ГПВ
-        if (prefs.warnBeforeGpv && !d.isOutage) {
-            val nextOff = ScheduleHelper.findNextOffStart(d)
+        // Предупреждение за ~20 минут до ГПВ выбранной линии
+        val liveSt = ScheduleHelper.computeLineStatus(d, activeLine)
+        if (prefs.warnBeforeGpv && !liveSt.isOutage) {
+            val nextOff = ScheduleHelper.findNextOffStartForLine(d.todayKey, d.tomorrowKey, activeLine)
             if (nextOff != null && nextOff.minutesUntil in 5..35) {
-                val warnKey = "${nextOff.dayKey}#${nextOff.slotIdx}"
+                val warnKey = "${activeLine.queue}#${nextOff.dayKey}#${nextOff.slotIdx}"
                 if (prefs.lastPreGpvKey != warnKey) {
                     sendNotification(
                         context,
                         1004,
-                        "⏳ Скоро відключення о ${nextOff.startHHMM}",
-                        "За графіком ГПВ (Черга 17.1) через ~${nextOff.minutesUntil} хв",
+                        "⏳ Скоро відключення о ${nextOff.startHHMM} ($lineTag)",
+                        "За графіком ГПВ через ~${nextOff.minutesUntil} хв",
                         silent
                     )
                     prefs.lastPreGpvKey = warnKey
@@ -2176,7 +2376,7 @@ object NotificationHelper {
             }
         }
 
-        // 4. Сповіщення про стрибки напруги (ТІЛЬКИ при виході за 195–235 В, не частіше 1 разу на 30 хв)
+        // Сповіщення про стрибки напруги (ТІЛЬКИ при виході за 195–235 В, не частіше 1 разу на 30 хв)
         if (prefs.warnVoltage && cur.voltage.online && cur.voltage.volts != null) {
             val v = cur.voltage.volts
             if (v < StateParser.VOLT_MIN_OK || v > StateParser.VOLT_MAX_OK) {
@@ -2245,7 +2445,9 @@ FILES[f"{PKG_PATH}/SyncWorker.kt"] = """package ua.dnipro.d10svitlo
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
@@ -2264,6 +2466,7 @@ class SyncWorker(
             val freshJson = ApiClient.fetchStateJson()
             val cur = StateParser.parse(freshJson)
             prefs.cachedStateJson = freshJson
+            prefs.lastCachedTs = System.currentTimeMillis()
 
             NotificationHelper.processAndNotify(applicationContext, prev, cur)
             SvitloWidgetProvider.updateAllWidgets(applicationContext)
@@ -2275,6 +2478,7 @@ class SyncWorker(
 
     companion object {
         private const val WORK_NAME = "d10_svitlo_periodic_sync_30m"
+        private const val ONE_TIME_WORK = "d10_svitlo_widget_immediate_sync"
 
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()
@@ -2289,6 +2493,20 @@ class SyncWorker(
                 request
             )
         }
+
+        fun triggerImmediate(context: Context) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val request = OneTimeWorkRequestBuilder<SyncWorker>()
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                ONE_TIME_WORK,
+                ExistingWorkPolicy.KEEP,
+                request
+            )
+        }
     }
 }
 """
@@ -2297,7 +2515,6 @@ FILES[f"{PKG_PATH}/HourBrickView.kt"] = """package ua.dnipro.d10svitlo
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -2306,19 +2523,19 @@ import android.view.View
 import androidx.core.content.ContextCompat
 
 /**
- * Кирпичик одного часа (0..23) с поддержкой половинчатой заливки (30 мин + 30 мин)
- * и яркой рамки для текущего часа («рамка = зараз»).
+ * Кирпичик одного часа (0..23) в мягкой палитре «М'яко ★» с половинчатой заливкой
+ * и аккуратной рамкой текущего часа («рамка = зараз»).
  */
 class HourBrickView(context: Context) : View(context) {
     private var hourLabel: String = "0"
-    private var firstColor: Int = Color.parseColor("#2A9D8F")
-    private var secondColor: Int = Color.parseColor("#2A9D8F")
+    private var firstColor: Int = ContextCompat.getColor(context, R.color.mint)
+    private var secondColor: Int = ContextCompat.getColor(context, R.color.mint)
     private var isCurrent: Boolean = false
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = ContextCompat.getColor(context, R.color.brick_text)
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
@@ -2337,9 +2554,9 @@ class HourBrickView(context: Context) : View(context) {
 
     private fun colorForSlot(slot: String): Int {
         return when (ScheduleHelper.normalizeSlot(slot)) {
-            "no" -> Color.parseColor("#C85555")
-            "maybe" -> Color.parseColor("#D4A348")
-            else -> Color.parseColor("#2A9D8F")
+            "no" -> ContextCompat.getColor(context, R.color.terracotta)
+            "maybe" -> ContextCompat.getColor(context, R.color.ochre)
+            else -> ContextCompat.getColor(context, R.color.mint)
         }
     }
 
@@ -2371,6 +2588,7 @@ class HourBrickView(context: Context) : View(context) {
             canvas.drawRoundRect(rect, radius, radius, borderPaint)
         }
 
+        textPaint.color = ContextCompat.getColor(context, R.color.brick_text)
         textPaint.textSize = 11f * resources.displayMetrics.scaledDensity
         val fm = textPaint.fontMetrics
         val textY = h / 2f - (fm.ascent + fm.descent) / 2f
@@ -2400,6 +2618,20 @@ class SvitloWidgetProvider : AppWidgetProvider() {
         for (appWidgetId in appWidgetIds) {
             updateSingleWidget(context, appWidgetManager, appWidgetId)
         }
+
+        // Если кэш пуст или старше 5 минут — сразу запускаем фоновую подгрузку
+        val prefs = Prefs(context)
+        val stale = prefs.cachedStateJson == null ||
+            (System.currentTimeMillis() - prefs.lastCachedTs) > 5L * 60L * 1000L
+        if (stale) {
+            SyncWorker.triggerImmediate(context)
+        }
+    }
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        SyncWorker.schedulePeriodic(context)
+        SyncWorker.triggerImmediate(context)
     }
 
     companion object {
@@ -2423,39 +2655,37 @@ class SvitloWidgetProvider : AppWidgetProvider() {
             if (state != null) {
                 val d = state.dtek
                 val v = state.voltage
+                val line = d.getSelectedLine(prefs.selectedLineIndex)
+                val lineTag = if (d.lines.size > 1) line.label else line.queueLabel
+                val live = ScheduleHelper.computeLineStatus(d, line)
 
                 val barRes = when {
-                    d.isOutage && d.outageType == "emergency" -> R.drawable.bg_bar_red
-                    d.isOutage -> R.drawable.bg_bar_terracotta
+                    live.isEmergency -> R.drawable.bg_bar_red
+                    live.isOutage -> R.drawable.bg_bar_terracotta
                     else -> R.drawable.bg_bar_mint
                 }
-                rv.setInt(R.id.w_status_bar, "setBackgroundResource", barRes)
+                rv.setImageViewResource(R.id.w_status_bar, barRes)
 
-                val endShort = ScheduleHelper.extractShortTime(d.timeEnd)
                 val title = when {
-                    d.isOutage && d.outageType == "emergency" ->
-                        if (endShort.isNotBlank()) "Аварія • до $endShort" else "Аварія"
-                    d.isOutage ->
-                        if (endShort.isNotBlank()) "За графіком • до $endShort" else "За графіком ГПВ"
+                    live.isEmergency ->
+                        if (live.untilTime.isNotBlank()) "Аварія • до ${live.untilTime}" else "Аварія"
+                    live.isOutage ->
+                        if (live.untilTime.isNotBlank()) "За графіком • до ${live.untilTime}" else "За графіком ГПВ"
+                    live.nextOffStart.isNotBlank() -> "Світло є • до ${live.nextOffStart}"
                     else -> "Світло є"
                 }
 
                 val subtitle = when {
-                    d.isOutage && d.outageType == "emergency" -> "Екстрене відключення • ${d.queueLabel}"
-                    d.isOutage -> "Планове ГПВ • ${d.queueLabel}"
-                    v.online && v.volts != null && v.volts < StateParser.VOLT_MIN_OK -> "Низька напруга • ${d.queueLabel}"
-                    v.online && v.volts != null && v.volts > StateParser.VOLT_MAX_OK -> "Висока напруга • ${d.queueLabel}"
-                    else -> {
-                        val nextOff = ScheduleHelper.findNextOffStart(d)
-                        if (nextOff != null) "Наступне ГПВ о ${nextOff.startHHMM} • ${d.queueLabel}"
-                        else "Відключень немає • ${d.queueLabel}"
-                    }
+                    live.isEmergency -> "Екстрене відключення • $lineTag"
+                    live.isOutage -> "Планове ГПВ • $lineTag"
+                    v.online && v.volts != null && v.volts < StateParser.VOLT_MIN_OK -> "Низька напруга • $lineTag"
+                    v.online && v.volts != null && v.volts > StateParser.VOLT_MAX_OK -> "Висока напруга • $lineTag"
+                    else -> "$lineTag • пров. Добровольців, 10"
                 }
 
                 rv.setTextViewText(R.id.w_title, title)
                 rv.setTextViewText(R.id.w_subtitle, subtitle)
 
-                // Цветной бейдж напряжения
                 rv.setTextViewText(R.id.w_volt_badge, v.widgetDisplay)
                 val pillBg: Int
                 val pillColor: Int
@@ -2476,9 +2706,14 @@ class SvitloWidgetProvider : AppWidgetProvider() {
 
                 val timeTs = maxOf(v.updatedAt, d.checkedTs, state.serverTs)
                 rv.setTextViewText(R.id.w_time, "↻ ${ScheduleHelper.formatHHMM(timeTs)}")
+            } else {
+                rv.setImageViewResource(R.id.w_status_bar, R.drawable.bg_bar_mint)
+                rv.setTextViewText(R.id.w_title, "Д10 Світло")
+                rv.setTextViewText(R.id.w_subtitle, "Оновлення даних...")
+                rv.setTextViewText(R.id.w_volt_badge, "—")
+                rv.setTextViewText(R.id.w_time, "↻ --:--")
             }
 
-            // Нажатие на виджет открывает приложение
             val intent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -2545,6 +2780,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navHistoryLabel: TextView
     private lateinit var navSettingsLabel: TextView
 
+    // Переключатель «Лінія 1 / Лінія 2» (Варіант Б)
+    private lateinit var cardLineSwitcher: LinearLayout
+    private lateinit var btnLine1: LinearLayout
+    private lateinit var dotLine1: View
+    private lateinit var tvLine1: TextView
+    private lateinit var btnLine2: LinearLayout
+    private lateinit var dotLine2: View
+    private lateinit var tvLine2: TextView
+
     // Карточка статуса + встроенное напряжение
     private lateinit var viewStatusBar: View
     private lateinit var viewStatusDot: View
@@ -2587,7 +2831,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvQuietStart: TextView
     private lateinit var tvQuietEnd: TextView
 
-    // Автоопрос на открытом экране по next_poll_sec (60с -> 600с)
+    // Автоопрос на открытом экране синхронно с сервером (next_poll_sec: 60с -> 600с)
     private val foregroundPollRunnable = Runnable {
         fetchFromServer(showSpinner = false)
     }
@@ -2605,7 +2849,6 @@ class MainActivity : AppCompatActivity() {
         initSettingsUi()
         requestNotificationsIfNeeded()
 
-        // Сразу показываем кэш, если он есть, чтобы экран открывался мгновенно
         prefs.cachedStateJson?.let { cached ->
             runCatching { StateParser.parse(cached) }.getOrNull()?.let { parsed ->
                 currentState = parsed
@@ -2640,6 +2883,14 @@ class MainActivity : AppCompatActivity() {
         navHomeLabel = findViewById(R.id.nav_home_label)
         navHistoryLabel = findViewById(R.id.nav_history_label)
         navSettingsLabel = findViewById(R.id.nav_settings_label)
+
+        cardLineSwitcher = findViewById(R.id.card_line_switcher)
+        btnLine1 = findViewById(R.id.btn_line_1)
+        dotLine1 = findViewById(R.id.dot_line_1)
+        tvLine1 = findViewById(R.id.tv_line_1)
+        btnLine2 = findViewById(R.id.btn_line_2)
+        dotLine2 = findViewById(R.id.dot_line_2)
+        tvLine2 = findViewById(R.id.tv_line_2)
 
         viewStatusBar = findViewById(R.id.view_status_bar)
         viewStatusDot = findViewById(R.id.view_status_dot)
@@ -2690,13 +2941,20 @@ class MainActivity : AppCompatActivity() {
 
         btnShare.setOnClickListener { shareCurrentStatus() }
 
+        btnLine1.setOnClickListener { selectPowerLine(0) }
+        btnLine2.setOnClickListener { selectPowerLine(1) }
+
         btnDayToday.setOnClickListener {
             selectedDay = "today"
-            currentState?.let { renderSchedule(it.dtek) }
+            currentState?.let { st ->
+                renderSchedule(st.dtek, st.dtek.getSelectedLine(prefs.selectedLineIndex))
+            }
         }
         btnDayTomorrow.setOnClickListener {
             selectedDay = "tomorrow"
-            currentState?.let { renderSchedule(it.dtek) }
+            currentState?.let { st ->
+                renderSchedule(st.dtek, st.dtek.getSelectedLine(prefs.selectedLineIndex))
+            }
         }
 
         btnClearHistory.setOnClickListener {
@@ -2721,6 +2979,17 @@ class MainActivity : AppCompatActivity() {
                 tvQuietEnd.text = prefs.formatMinutes(newMins)
             }
         }
+    }
+
+    private fun selectPowerLine(index: Int) {
+        val st = currentState ?: return
+        if (index !in st.dtek.lines.indices) return
+        if (prefs.selectedLineIndex == index) return
+
+        prefs.selectedLineIndex = index
+        renderState(st)
+        // Мгновенно переключаем виджет 4x1 на выбранную линию
+        SvitloWidgetProvider.updateAllWidgets(applicationContext)
     }
 
     private fun initSettingsUi() {
@@ -2768,7 +3037,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.getColor(this, R.color.switch_off)
         }
         sw.trackTintList = ColorStateList.valueOf(trackColor)
-        sw.thumbTintList = ColorStateList.valueOf(Color.WHITE)
+        sw.thumbTintList = ColorStateList.valueOf(Color.parseColor("#F1F5F9"))
     }
 
     private fun updateQuietTimesAlpha() {
@@ -2789,7 +3058,7 @@ class MainActivity : AppCompatActivity() {
         tabHistory.visibility = if (tab == "history") View.VISIBLE else View.GONE
         tabSettings.visibility = if (tab == "settings") View.VISIBLE else View.GONE
 
-        val activeColor = ContextCompat.getColor(this, R.color.mint)
+        val activeColor = ContextCompat.getColor(this, R.color.mint_text)
         val idleColor = ContextCompat.getColor(this, R.color.text_secondary)
         navHomeLabel.setTextColor(if (tab == "home") activeColor else idleColor)
         navHistoryLabel.setTextColor(if (tab == "history") activeColor else idleColor)
@@ -2823,6 +3092,7 @@ class MainActivity : AppCompatActivity() {
                 val rawJson = ApiClient.fetchStateJson()
                 val parsed = StateParser.parse(rawJson)
                 prefs.cachedStateJson = rawJson
+                prefs.lastCachedTs = System.currentTimeMillis()
 
                 NotificationHelper.processAndNotify(applicationContext, prev, parsed)
                 SvitloWidgetProvider.updateAllWidgets(applicationContext)
@@ -2841,7 +3111,6 @@ class MainActivity : AppCompatActivity() {
                     if (showSpinner) {
                         Toast.makeText(this, "Не вдалося оновити дані", Toast.LENGTH_SHORT).show()
                     }
-                    // Повторная попытка через 60 сек при обрыве сети
                     scheduleNextForegroundPoll(60)
                 }
             }
@@ -2854,48 +3123,104 @@ class MainActivity : AppCompatActivity() {
         mainHandler.postDelayed(foregroundPollRunnable, delayMs)
     }
 
+    private fun renderLineSwitcher(d: DtekState, selectedIdx: Int) {
+        // Автоскрытие: если ДТЭК вернёт 1 линию — прячем переключатель
+        if (d.lines.size <= 1) {
+            cardLineSwitcher.visibility = View.GONE
+            return
+        }
+
+        cardLineSwitcher.visibility = View.VISIBLE
+        val line1 = d.lines[0]
+        val line2 = d.lines[1]
+        val st1 = ScheduleHelper.computeLineStatus(d, line1)
+        val st2 = ScheduleHelper.computeLineStatus(d, line2)
+
+        dotLine1.setBackgroundResource(
+            when {
+                st1.isEmergency -> R.drawable.dot_red
+                st1.isOutage -> R.drawable.dot_terracotta
+                else -> R.drawable.dot_mint
+            }
+        )
+        dotLine2.setBackgroundResource(
+            when {
+                st2.isEmergency -> R.drawable.dot_red
+                st2.isOutage -> R.drawable.dot_terracotta
+                else -> R.drawable.dot_mint
+            }
+        )
+
+        tvLine1.text = "${line1.label} • ${if (st1.isOutage) "немає" else "є світло"}"
+        tvLine2.text = "${line2.label} • ${if (st2.isOutage) "немає" else "є світло"}"
+
+        val activeText = ContextCompat.getColor(this, R.color.text_primary)
+        val idleText = ContextCompat.getColor(this, R.color.text_secondary)
+
+        if (selectedIdx == 0) {
+            btnLine1.setBackgroundResource(R.drawable.bg_line_active)
+            tvLine1.setTextColor(activeText)
+            btnLine2.background = null
+            tvLine2.setTextColor(idleText)
+        } else {
+            btnLine2.setBackgroundResource(R.drawable.bg_line_active)
+            tvLine2.setTextColor(activeText)
+            btnLine1.background = null
+            tvLine1.setTextColor(idleText)
+        }
+    }
+
     private fun renderState(state: AppState) {
         val d = state.dtek
         val v = state.voltage
+        val safeIdx = if (d.lines.isEmpty()) 0 else prefs.selectedLineIndex.coerceIn(0, d.lines.lastIndex)
+        if (safeIdx != prefs.selectedLineIndex) {
+            prefs.selectedLineIndex = safeIdx
+        }
 
-        tvQueueBadge.text = d.queueLabel
+        val activeLine = d.getSelectedLine(safeIdx)
+        val hasMultipleLines = d.lines.size > 1
+        val lineTag = if (hasMultipleLines) activeLine.label else activeLine.queueLabel
+        val live = ScheduleHelper.computeLineStatus(d, activeLine)
+
+        renderLineSwitcher(d, safeIdx)
+
+        tvQueueBadge.text = lineTag
         tvAddress.text = d.address
 
         val updTs = maxOf(v.updatedAt, d.checkedTs, state.serverTs)
         tvCheckedTime.text = "↻ ${ScheduleHelper.formatHHMM(updTs)}"
 
-        // Верхняя часть карточки статуса ДТЭК
-        val endShort = ScheduleHelper.extractShortTime(d.timeEnd)
+        // Верхняя карточка статуса для выбранной линии
         when {
-            d.isOutage && d.outageType == "emergency" -> {
+            live.isEmergency -> {
                 viewStatusBar.setBackgroundResource(R.drawable.bg_bar_red)
                 viewStatusDot.setBackgroundResource(R.drawable.dot_red)
                 tvStatusTop.setTextColor(ContextCompat.getColor(this, R.color.volt_red))
-                tvStatusTop.text = if (endShort.isNotBlank()) "Аварія • до $endShort" else "Аварія"
-                tvStatusMain.text = "Екстрене відключення • ${d.queueLabel}"
+                tvStatusTop.text = if (live.untilTime.isNotBlank()) "Аварія • до ${live.untilTime}" else "Аварія"
+                tvStatusMain.text = "Екстрене відключення • $lineTag"
             }
-            d.isOutage -> {
+            live.isOutage -> {
                 viewStatusBar.setBackgroundResource(R.drawable.bg_bar_terracotta)
                 viewStatusDot.setBackgroundResource(R.drawable.dot_terracotta)
                 tvStatusTop.setTextColor(ContextCompat.getColor(this, R.color.terracotta_text))
-                tvStatusTop.text = if (endShort.isNotBlank()) "За графіком • до $endShort" else "За графіком ГПВ"
-                tvStatusMain.text = "Планове вимкнення ГПВ • ${d.queueLabel}"
+                tvStatusTop.text = if (live.untilTime.isNotBlank()) "За графіком • до ${live.untilTime}" else "За графіком ГПВ"
+                tvStatusMain.text = "Планове вимкнення ГПВ • $lineTag"
             }
             else -> {
                 viewStatusBar.setBackgroundResource(R.drawable.bg_bar_mint)
                 viewStatusDot.setBackgroundResource(R.drawable.dot_mint)
-                tvStatusTop.setTextColor(ContextCompat.getColor(this, R.color.mint))
-                val nextOff = ScheduleHelper.findNextOffStart(d)
-                tvStatusTop.text = if (nextOff != null && nextOff.dayKey == d.todayKey) {
-                    "Світло є • до ${nextOff.startHHMM}"
+                tvStatusTop.setTextColor(ContextCompat.getColor(this, R.color.mint_text))
+                tvStatusTop.text = if (live.nextOffStart.isNotBlank()) {
+                    "Світло є • до ${live.nextOffStart}"
                 } else {
                     "Світло є"
                 }
-                tvStatusMain.text = "Відключень не зафіксовано • ${d.queueLabel}"
+                tvStatusMain.text = "Відключень не зафіксовано • $lineTag"
             }
         }
 
-        // Встроенная строка напряжения (без выпадающего списка)
+        // Общая встроенная строка напряжения розетки ATORCH S1BWP
         val pollLabel = if (!v.online) {
             "офлайн"
         } else if (v.nextPollSec <= 90) {
@@ -2913,7 +3238,7 @@ class MainActivity : AppCompatActivity() {
 
         if (v.online && v.volts != null) {
             tvVoltValue.text = "${v.volts} В"
-            tvVoltValue.textSize = 19f
+            tvVoltValue.textSize = 18.5f
             if (v.isNormal) {
                 tvVoltValue.setTextColor(ContextCompat.getColor(this, R.color.volt_green))
                 tvVoltHint.visibility = View.GONE
@@ -2929,33 +3254,40 @@ class MainActivity : AppCompatActivity() {
             tvVoltHint.visibility = View.GONE
         }
 
-        // Карточка фактов ДТЭК (только при активном отключении)
-        if (d.isOutage) {
+        // Карточка фактов ДТЭК (при активном отключении на выбранной линии)
+        if (live.isOutage) {
             cardFact.visibility = View.VISIBLE
-            tvFactHeading.text = if (d.outageType == "emergency") {
+            tvFactHeading.text = if (live.isEmergency) {
                 "Аварійне відключення (ДТЕК)"
             } else {
                 "Планове відключення (ДТЕК)"
             }
-            tvFactReason.text = d.reason.ifBlank { d.statusTitle }
-            tvFactEnd.text = if (d.timeEnd.isNotBlank()) "до ${d.timeEnd}" else "уточнюється"
+            val defaultReason = if (live.isEmergency) "Екстрене відключення" else "Стабілізаційне відключення (ГПВ)"
+            tvFactReason.text = if (d.isOutage && d.reason.isNotBlank()) d.reason else "$defaultReason • $lineTag"
+            val endStr = when {
+                live.isEmergency && d.timeEnd.isNotBlank() -> "до ${d.timeEnd}"
+                live.untilTime.isNotBlank() -> "до ${live.untilTime}"
+                d.timeEnd.isNotBlank() -> "до ${d.timeEnd}"
+                else -> "уточнюється"
+            }
+            tvFactEnd.text = endStr
             tvFactEnd.setTextColor(
                 ContextCompat.getColor(
                     this,
-                    if (d.outageType == "emergency") R.color.volt_red else R.color.terracotta_text
+                    if (live.isEmergency) R.color.volt_red else R.color.terracotta_text
                 )
             )
         } else {
             cardFact.visibility = View.GONE
         }
 
-        renderSchedule(d)
+        renderSchedule(d, activeLine)
         renderHistory(d)
     }
 
-    private fun renderSchedule(d: DtekState) {
+    private fun renderSchedule(d: DtekState, line: PowerLineSchedule) {
         val todayShort = ScheduleHelper.formatShortDay(d.todayKey)
-        val hasTomorrow = d.scheduleTomorrow.size == 48
+        val hasTomorrow = line.scheduleTomorrow.size == 48
         val tomShort = ScheduleHelper.formatShortDay(d.tomorrowKey)
 
         btnDayToday.text = "Сьогодні ($todayShort)"
@@ -2965,7 +3297,7 @@ class MainActivity : AppCompatActivity() {
             selectedDay = "today"
         }
 
-        val activeTextColor = Color.WHITE
+        val activeTextColor = ContextCompat.getColor(this, R.color.brick_text)
         val idleTextColor = ContextCompat.getColor(this, R.color.text_secondary)
         if (selectedDay == "today") {
             btnDayToday.setBackgroundResource(R.drawable.bg_segment_active)
@@ -2979,7 +3311,7 @@ class MainActivity : AppCompatActivity() {
             btnDayToday.setTextColor(idleTextColor)
         }
 
-        val slots = if (selectedDay == "today") d.scheduleToday else d.scheduleTomorrow
+        val slots = if (selectedDay == "today") line.scheduleToday else line.scheduleTomorrow
         tvDtekUpdated.text = if (d.dtekUpdateFact.isNotBlank()) {
             "📢 Графік оновлено ДТЕК: ${d.dtekUpdateFact}"
         } else if (d.checkedAt.isNotBlank()) {
@@ -3006,7 +3338,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Подсчёт суммарного времени со светом и без света
         var onSlots = 0
         var offSlots = 0
         for (s in slots) {
@@ -3019,7 +3350,6 @@ class MainActivity : AppCompatActivity() {
         val curHour = ScheduleHelper.currentHourKyiv()
         val curSlot = ScheduleHelper.currentSlotIndexKyiv()
 
-        // 24 кирпичика в 2 ряда по 12
         for (h in 0 until 24) {
             val brick = HourBrickView(this).apply {
                 bind(
@@ -3036,7 +3366,6 @@ class MainActivity : AppCompatActivity() {
             if (h < 12) bricksRow1.addView(brick, lp) else bricksRow2.addView(brick, lp)
         }
 
-        // Полная лента интервалов (и свет, и без света)
         val intervals = ScheduleHelper.buildIntervals(slots)
         for (iv in intervals) {
             val isOff = iv.kind == "no"
@@ -3049,27 +3378,25 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                val lp = LinearLayout.LayoutParams(
+                layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
                     topMargin = dp(4)
                 }
-                layoutParams = lp
                 if (isNow) {
                     setBackgroundResource(if (isOff) R.drawable.bg_now_row_off else R.drawable.bg_now_row_on)
                     setPadding(dp(10), dp(8), dp(10), dp(8))
                 } else {
                     setPadding(dp(10), dp(4), dp(10), dp(4))
                 }
-                alpha = if (isPast) 0.55f else 1.0f
+                alpha = if (isPast) 0.52f else 1.0f
             }
 
-            // Левый значок (зелёная точка / жёлтая точка / батарейка)
             if (isOff) {
                 val iconTv = TextView(this).apply {
                     text = "🪫"
-                    textSize = 12f
+                    textSize = 11.5f
                 }
                 row.addView(iconTv)
             } else {
@@ -3084,10 +3411,9 @@ class MainActivity : AppCompatActivity() {
                 row.addView(dot)
             }
 
-            // Интервал времени
             val timeColor = when {
                 isOff -> ContextCompat.getColor(this, R.color.terracotta_text)
-                isNow -> ContextCompat.getColor(this, R.color.mint)
+                isNow -> ContextCompat.getColor(this, R.color.mint_text)
                 else -> ContextCompat.getColor(this, R.color.text_primary)
             }
             val tvRange = TextView(this).apply {
@@ -3099,7 +3425,6 @@ class MainActivity : AppCompatActivity() {
             }
             row.addView(tvRange)
 
-            // Справа длительность (с пометкой ЗАРАЗ для текущего интервала)
             val suffix = when {
                 isOff -> "без світла"
                 isMaybe -> "можливе"
@@ -3198,23 +3523,40 @@ class MainActivity : AppCompatActivity() {
         val d = st.dtek
         val v = st.voltage
         val sb = StringBuilder()
-        sb.append("⚡ Д10 Світло — ${d.address} (${d.queueLabel})\\n")
-        if (d.isOutage) {
-            sb.append("🔴 Статус: ${d.statusTitle}")
-            if (d.timeEnd.isNotBlank()) sb.append(" (до ${d.timeEnd})")
-            sb.append("\\n")
+
+        if (d.lines.size > 1) {
+            sb.append("⚡ Д10 Світло — ${d.address} (${d.lines.size} лінії)\\n")
+            sb.append("🔌 Напруга вдома: ${v.display}\\n")
+            sb.append("📅 Сьогодні (${ScheduleHelper.formatShortDay(d.todayKey)}):\\n")
+            for (ln in d.lines) {
+                sb.append("• ${ln.label}: ${ScheduleHelper.formatOffIntervalsShort(ln.scheduleToday)}\\n")
+            }
+            if (d.lines.any { it.scheduleTomorrow.size == 48 }) {
+                sb.append("📅 Завтра (${ScheduleHelper.formatShortDay(d.tomorrowKey)}):\\n")
+                for (ln in d.lines) {
+                    sb.append("• ${ln.label}: ${ScheduleHelper.formatOffIntervalsShort(ln.scheduleTomorrow)}\\n")
+                }
+            }
         } else {
-            sb.append("🟢 Статус: Світло є\\n")
-        }
-        sb.append("🔌 Напруга вдома: ${v.display}\\n")
-        sb.append("📅 Сьогодні (${ScheduleHelper.formatShortDay(d.todayKey)}): ${ScheduleHelper.formatOffIntervalsShort(d.scheduleToday)}")
-        if (d.scheduleTomorrow.size == 48) {
-            sb.append("\\n📅 Завтра (${ScheduleHelper.formatShortDay(d.tomorrowKey)}): ${ScheduleHelper.formatOffIntervalsShort(d.scheduleTomorrow)}")
+            val line = d.getSelectedLine(0)
+            sb.append("⚡ Д10 Світло — ${d.address} (${line.queueLabel})\\n")
+            if (d.isOutage) {
+                sb.append("🔴 Статус: ${d.statusTitle}")
+                if (d.timeEnd.isNotBlank()) sb.append(" (до ${d.timeEnd})")
+                sb.append("\\n")
+            } else {
+                sb.append("🟢 Статус: Світло є\\n")
+            }
+            sb.append("🔌 Напруга вдома: ${v.display}\\n")
+            sb.append("📅 Сьогодні (${ScheduleHelper.formatShortDay(d.todayKey)}): ${ScheduleHelper.formatOffIntervalsShort(line.scheduleToday)}")
+            if (line.scheduleTomorrow.size == 48) {
+                sb.append("\\n📅 Завтра (${ScheduleHelper.formatShortDay(d.tomorrowKey)}): ${ScheduleHelper.formatOffIntervalsShort(line.scheduleTomorrow)}")
+            }
         }
 
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, sb.toString())
+            putExtra(Intent.EXTRA_TEXT, sb.toString().trim())
         }
         startActivity(Intent.createChooser(shareIntent, "Поділитися графіком"))
     }
@@ -3231,7 +3573,7 @@ def main() -> None:
         target = BASE_DIR / rel_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8", newline="\n")
-    print(f"[D10 Svitlo] Успешно сгенерирован Android-проект v1.1.0 (versionCode = 5): {len(FILES)} файлов в {BASE_DIR}")
+    print(f"[D10 Svitlo] Успешно сгенерирован Android-проект v1.1.1 (versionCode = 6): {len(FILES)} файлов в {BASE_DIR}")
 
 
 if __name__ == "__main__":
