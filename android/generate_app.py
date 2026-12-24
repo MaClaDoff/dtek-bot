@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Генератор нативного Android-приложения «Д10 Світло» v1.1.1 (versionCode = 6)
+Генератор нативного Android-приложения «Д10 Світло» v1.1.2 (versionCode = 7)
 Package: ua.dnipro.d10svitlo
 
-Что нового в v1.1.1:
-1. Поддержка 2 линий (Лінія 1 / Лінія 2 — Варіант Б сверху под шапкой):
-   - Переключает сразу статус, график 24ч, ленту, виджет 4x1 и предупреждения за ~20 мин.
-   - Автоматически прячется, если ДТЭК вернёт дом на 1 общую очередь.
-   - Показания розетки ATORCH S1BWP общие для обеих линий.
-2. Мягкая палитра «М'яко ★» (комфортный текст #DCE3EE вместо резкого белого,
-   спокойные оттенки кирпичиков и акцентов в тёмной и светлой темах).
-3. Исправлен виджет 4x1 Glass:
-   - Удалён запрещённый в RemoteViews тег <View> (заменён на <ImageView>),
-     из-за которого лаунчер не мог загрузить виджет.
-   - Добавлена автозагрузка свежих данных через SyncWorker при добавлении виджета.
+Что нового в v1.1.2 (build 7):
+- Постоянная подпись release APK (signingConfigs.release через переменные
+  SIGNING_KEYSTORE_PATH / SIGNING_STORE_PASSWORD / SIGNING_KEY_ALIAS в GitHub Actions).
+- Сохранены все функции v1.1.1: 2 линии (Лінія 1 / Лінія 2 — Варіант Б с автоскрытием),
+  мягкая палитра «М'яко ★», рабочий виджет 4x1 Glass, целые вольты и настройки без спама.
 """
 
 from __future__ import annotations
@@ -29,7 +23,7 @@ FILES: dict[str, str] = {}
 
 
 # ---------------------------------------------------------------------------
-# 1. Gradle конфигурация (с зеркалом Google Cloud Maven Central против 429)
+# 1. Gradle конфигурация (зеркало Google Cloud Maven Central + постоянная подпись)
 # ---------------------------------------------------------------------------
 FILES["gradle.properties"] = """org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
 android.useAndroidX=true
@@ -92,14 +86,30 @@ android {
         applicationId = "ua.dnipro.d10svitlo"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.1.1"
+        versionCode = 7
+        versionName = "1.1.2"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("SIGNING_KEYSTORE_PATH")
+            val ksPass = System.getenv("SIGNING_STORE_PASSWORD")
+            val ksAlias = System.getenv("SIGNING_KEY_ALIAS")
+            if (!ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && !ksAlias.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: ksPass
+                storeType = "PKCS12"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            val hasReleaseKey = !System.getenv("SIGNING_KEYSTORE_PATH").isNullOrBlank()
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -287,7 +297,6 @@ FILES["app/src/main/res/values-night/themes.xml"] = """<?xml version="1.0" encod
 </resources>
 """
 
-# Адаптивная иконка Д10 ⚡
 FILES["app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_background" />
@@ -338,7 +347,6 @@ FILES["app/src/main/res/drawable/ic_launcher_foreground.xml"] = """<?xml version
 </vector>
 """
 
-# Drawables
 FILES["app/src/main/res/drawable/bg_card.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <solid android:color="@color/bg_card" />
@@ -540,7 +548,7 @@ FILES["app/src/main/res/drawable/ic_notif_bolt.xml"] = """<?xml version="1.0" en
 """
 
 # ---------------------------------------------------------------------------
-# 4. XML-конфигурация виджета (100% RemoteViews-совместимый без <View>!)
+# 4. XML-конфигурация виджета и главного экрана
 # ---------------------------------------------------------------------------
 FILES["app/src/main/res/xml/widget_svitlo_info.xml"] = """<?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
@@ -569,7 +577,6 @@ FILES["app/src/main/res/layout/widget_svitlo.xml"] = """<?xml version="1.0" enco
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
-    <!-- ВАЖНО: именно ImageView (а не View!), т.к. RemoteViews запрещает android.view.View -->
     <ImageView
         android:id="@+id/w_status_bar"
         android:layout_width="4dp"
@@ -908,7 +915,6 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                             android:layout_height="1dp"
                             android:background="@color/divider_subtle" />
 
-                        <!-- Встроенная строка напряжения (общая для обеих линий, без выпадающего списка) -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -1732,7 +1738,7 @@ data class DtekState(
     val queue: String,
     val queueLabel: String,
     val isOutage: Boolean,
-    val outageType: String, // "none" | "gpv" | "emergency"
+    val outageType: String,
     val statusTitle: String,
     val reason: String,
     val timeStart: String,
@@ -1779,7 +1785,7 @@ data class AppState(
 data class DayInterval(
     val startSlot: Int,
     val endSlot: Int,
-    val kind: String // "yes" | "no" | "maybe"
+    val kind: String
 )
 
 data class NextOffInfo(
@@ -2007,11 +2013,6 @@ object ScheduleHelper {
         return kyivCalendar(tsMs).get(Calendar.HOUR_OF_DAY)
     }
 
-    /**
-     * Вычисляет живой статус конкретной линии (Лінія 1 / Лінія 2):
-     * - если активна реальная авария ДТЭК -> Аварія;
-     * - иначе опирается на собственный график этой линии в текущий час.
-     */
     fun computeLineStatus(dtek: DtekState, line: PowerLineSchedule, nowMs: Long = System.currentTimeMillis()): LineLiveStatus {
         if (dtek.isOutage && dtek.outageType == "emergency") {
             return LineLiveStatus(
@@ -2220,7 +2221,7 @@ object ApiClient {
             connectTimeout = 12000
             readTimeout = 15000
             useCaches = false
-            setRequestProperty("User-Agent", "D10Svitlo-Android/1.1.1")
+            setRequestProperty("User-Agent", "D10Svitlo-Android/1.1.2")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-cache")
         }
@@ -2357,7 +2358,6 @@ object NotificationHelper {
             prefs.lastNotifiedSchedTomorrowSig = tomorrowSig
         }
 
-        // Предупреждение за ~20 минут до ГПВ выбранной линии
         val liveSt = ScheduleHelper.computeLineStatus(d, activeLine)
         if (prefs.warnBeforeGpv && !liveSt.isOutage) {
             val nextOff = ScheduleHelper.findNextOffStartForLine(d.todayKey, d.tomorrowKey, activeLine)
@@ -2376,7 +2376,6 @@ object NotificationHelper {
             }
         }
 
-        // Сповіщення про стрибки напруги (ТІЛЬКИ при виході за 195–235 В, не частіше 1 разу на 30 хв)
         if (prefs.warnVoltage && cur.voltage.online && cur.voltage.volts != null) {
             val v = cur.voltage.volts
             if (v < StateParser.VOLT_MIN_OK || v > StateParser.VOLT_MAX_OK) {
@@ -2522,10 +2521,6 @@ import android.graphics.Typeface
 import android.view.View
 import androidx.core.content.ContextCompat
 
-/**
- * Кирпичик одного часа (0..23) в мягкой палитре «М'яко ★» с половинчатой заливкой
- * и аккуратной рамкой текущего часа («рамка = зараз»).
- */
 class HourBrickView(context: Context) : View(context) {
     private var hourLabel: String = "0"
     private var firstColor: Int = ContextCompat.getColor(context, R.color.mint)
@@ -2619,7 +2614,6 @@ class SvitloWidgetProvider : AppWidgetProvider() {
             updateSingleWidget(context, appWidgetManager, appWidgetId)
         }
 
-        // Если кэш пуст или старше 5 минут — сразу запускаем фоновую подгрузку
         val prefs = Prefs(context)
         val stale = prefs.cachedStateJson == null ||
             (System.currentTimeMillis() - prefs.lastCachedTs) > 5L * 60L * 1000L
@@ -2765,11 +2759,10 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var currentState: AppState? = null
-    private var selectedDay: String = "today" // "today" | "tomorrow"
-    private var selectedTab: String = "home"  // "home" | "history" | "settings"
+    private var selectedDay: String = "today"
+    private var selectedTab: String = "home"
     private var isFetching: Boolean = false
 
-    // Верхняя шапка и вкладки
     private lateinit var tvQueueBadge: TextView
     private lateinit var btnShare: ImageButton
     private lateinit var btnRefresh: ImageButton
@@ -2780,7 +2773,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navHistoryLabel: TextView
     private lateinit var navSettingsLabel: TextView
 
-    // Переключатель «Лінія 1 / Лінія 2» (Варіант Б)
     private lateinit var cardLineSwitcher: LinearLayout
     private lateinit var btnLine1: LinearLayout
     private lateinit var dotLine1: View
@@ -2789,7 +2781,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dotLine2: View
     private lateinit var tvLine2: TextView
 
-    // Карточка статуса + встроенное напряжение
     private lateinit var viewStatusBar: View
     private lateinit var viewStatusDot: View
     private lateinit var tvStatusTop: TextView
@@ -2801,13 +2792,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvVoltValue: TextView
     private lateinit var tvVoltHint: TextView
 
-    // Карточка фактов ДТЭК
     private lateinit var cardFact: LinearLayout
     private lateinit var tvFactHeading: TextView
     private lateinit var tvFactReason: TextView
     private lateinit var tvFactEnd: TextView
 
-    // График 24ч
     private lateinit var btnDayToday: TextView
     private lateinit var btnDayTomorrow: TextView
     private lateinit var tvSumOn: TextView
@@ -2817,12 +2806,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var timelineContainer: LinearLayout
     private lateinit var tvDtekUpdated: TextView
 
-    // История
     private lateinit var tvHistoryHeader: TextView
     private lateinit var btnClearHistory: TextView
     private lateinit var historyListContainer: LinearLayout
 
-    // Настройки
     private lateinit var swNotifMaster: SwitchCompat
     private lateinit var swWarnGpv: SwitchCompat
     private lateinit var swWarnVoltage: SwitchCompat
@@ -2831,7 +2818,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvQuietStart: TextView
     private lateinit var tvQuietEnd: TextView
 
-    // Автоопрос на открытом экране синхронно с сервером (next_poll_sec: 60с -> 600с)
     private val foregroundPollRunnable = Runnable {
         fetchFromServer(showSpinner = false)
     }
@@ -2988,7 +2974,6 @@ class MainActivity : AppCompatActivity() {
 
         prefs.selectedLineIndex = index
         renderState(st)
-        // Мгновенно переключаем виджет 4x1 на выбранную линию
         SvitloWidgetProvider.updateAllWidgets(applicationContext)
     }
 
@@ -3124,7 +3109,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderLineSwitcher(d: DtekState, selectedIdx: Int) {
-        // Автоскрытие: если ДТЭК вернёт 1 линию — прячем переключатель
         if (d.lines.size <= 1) {
             cardLineSwitcher.visibility = View.GONE
             return
@@ -3191,7 +3175,6 @@ class MainActivity : AppCompatActivity() {
         val updTs = maxOf(v.updatedAt, d.checkedTs, state.serverTs)
         tvCheckedTime.text = "↻ ${ScheduleHelper.formatHHMM(updTs)}"
 
-        // Верхняя карточка статуса для выбранной линии
         when {
             live.isEmergency -> {
                 viewStatusBar.setBackgroundResource(R.drawable.bg_bar_red)
@@ -3220,7 +3203,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Общая встроенная строка напряжения розетки ATORCH S1BWP
         val pollLabel = if (!v.online) {
             "офлайн"
         } else if (v.nextPollSec <= 90) {
@@ -3254,7 +3236,6 @@ class MainActivity : AppCompatActivity() {
             tvVoltHint.visibility = View.GONE
         }
 
-        // Карточка фактов ДТЭК (при активном отключении на выбранной линии)
         if (live.isOutage) {
             cardFact.visibility = View.VISIBLE
             tvFactHeading.text = if (live.isEmergency) {
@@ -3573,7 +3554,7 @@ def main() -> None:
         target = BASE_DIR / rel_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8", newline="\n")
-    print(f"[D10 Svitlo] Успешно сгенерирован Android-проект v1.1.1 (versionCode = 6): {len(FILES)} файлов в {BASE_DIR}")
+    print(f"[D10 Svitlo] Успешно сгенерирован Android-проект v1.1.2 (versionCode = 7): {len(FILES)} файлов в {BASE_DIR}")
 
 
 if __name__ == "__main__":
