@@ -3,9 +3,10 @@ name: Build D10 Svitlo Android APK
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
-      - 'android/generate_app.py'
-      - '.github/workflows/build_android_apk.yml'
+      - "android/generate_app.py"
+      - ".github/workflows/build_android_apk.yml"
 
 permissions:
   contents: write
@@ -22,32 +23,73 @@ jobs:
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
       - name: Generate native Android project
-        run: python android/generate_app.py
-
-      - name: Use Google Maven Central mirror (bypass HTTP 429)
-        run: |
-          python -c 'from pathlib import Path; p = Path("android_build/settings.gradle.kts"); t = p.read_text(encoding="utf-8"); m = "maven { url = uri(\"https://maven-central.storage-download.googleapis.com/maven2/\") }\n        maven { url = uri(\"https://maven-central-eu.storage-download.googleapis.com/maven2/\") }\n        mavenCentral()"; p.write_text(t.replace("mavenCentral()", m) if "googleapis.com" not in t else t, encoding="utf-8")'
+        run: python3 android/generate_app.py
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '17'
+          distribution: temurin
+          java-version: "17"
+
+      - name: Prepare permanent release keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_STORE_PASSWORD" ]; then
+            echo "::error::Не заданы секреты SIGNING_KEYSTORE_BASE64 или SIGNING_STORE_PASSWORD в GitHub Settings -> Secrets -> Actions!"
+            exit 1
+          fi
+
+          KS_PATH="$GITHUB_WORKSPACE/android_build/app/d10-release.p12"
+          echo "$SIGNING_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KS_PATH"
+
+          DETECTED_ALIAS=$(keytool -list -v -keystore "$KS_PATH" -storepass "$SIGNING_STORE_PASSWORD" 2>/dev/null | sed -n 's/^Alias name: //p' | head -n 1)
+          if [ -z "$DETECTED_ALIAS" ]; then
+            echo "::error::Не удалось открыть ключ подписи! Проверьте правильность SIGNING_KEYSTORE_BASE64 и SIGNING_STORE_PASSWORD."
+            exit 1
+          fi
+
+          echo "SIGNING_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_ALIAS=$DETECTED_ALIAS" >> "$GITHUB_ENV"
+          echo "Keystore успешно проверен (alias обнаружен автоматически)."
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: "8.7"
 
-      - name: Build Android APK
+      - name: Build signed Release Android APK
         working-directory: android_build
-        run: gradle assembleDebug --no-daemon --max-workers=2
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
 
-      - name: Prepare d10-svitlo.apk
-        run: cp android_build/app/build/outputs/apk/debug/app-debug.apk d10-svitlo.apk
+      - name: Prepare d10-svitlo.apk & Verify permanent APK signature
+        run: |
+          APK_SRC="android_build/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "::error::Не найден собранный release APK: $APK_SRC"
+            exit 1
+          fi
+          cp "$APK_SRC" d10-svitlo.apk
+
+          echo "=== Проверка сертификата подписи APK ==="
+          CERT_INFO=$(keytool -printcert -jarfile d10-svitlo.apk)
+          echo "$CERT_INFO" | grep -E "Owner:|Valid from:|SHA256:" || true
+          if echo "$CERT_INFO" | grep -qi "Android Debug"; then
+            echo "::error::APK оказался подписан временным Android Debug ключом вместо постоянного!"
+            exit 1
+          fi
+
+          APP_VER=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android_build/app/build.gradle.kts | head -n 1)
+          APP_CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' android_build/app/build.gradle.kts | head -n 1)
+          echo "APP_VER=${APP_VER:-1.1.2}" >> "$GITHUB_ENV"
+          echo "APP_CODE=${APP_CODE:-7}" >> "$GITHUB_ENV"
+          echo "Готово: d10-svitlo.apk v${APP_VER} (build ${APP_CODE}) подписан постоянным ключом!"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -55,15 +97,16 @@ jobs:
           name: d10-svitlo-apk
           path: d10-svitlo.apk
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish signed APK to GitHub Releases (latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk d10-svitlo.apk --clobber
+          TITLE="Д10 Світло v${APP_VER} (build ${APP_CODE})"
+          NOTES="Офіційна підписана збірка «Д10 Світло» v${APP_VER} (build ${APP_CODE}). Постійний підпис APK — усі подальші оновлення встановлюються поверх без видалення."
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest --title "$TITLE" --notes "$NOTES" --latest
+            gh release upload latest d10-svitlo.apk --clobber
           else
-            gh release create latest-apk d10-svitlo.apk \
-              --title "Д10 Світло — Android APK" \
-              --notes "Нативний Android-додаток моніторингу світла для м. Дніпро, пров. Добровольців, 10. Скачайте файл d10-svitlo.apk та встановіть на смартфон."
+            gh release create latest d10-svitlo.apk --title "$TITLE" --notes "$NOTES" --latest
           fi
-  
