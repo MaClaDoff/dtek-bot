@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Генератор нативного Android-приложения «Д10 Світло» v1.1.2 (versionCode = 7)
+Генератор нативного Android-приложения «Д10 Світло» v1.2.0 (versionCode = 8)
 Package: ua.dnipro.d10svitlo
 
-Что нового в v1.1.2 (build 7):
-- Постоянная подпись release APK (signingConfigs.release через переменные
-  SIGNING_KEYSTORE_PATH / SIGNING_STORE_PASSWORD / SIGNING_KEY_ALIAS в GitHub Actions).
-- Сохранены все функции v1.1.1: 2 линии (Лінія 1 / Лінія 2 — Варіант Б с автоскрытием),
-  мягкая палитра «М'яко ★», рабочий виджет 4x1 Glass, целые вольты и настройки без спама.
+Что нового в v1.2.0 (build 8):
+- Автоматическая проверка обновлений приложения через Cloudflare (/api/state -> app_release):
+  если вышла новая версия (remote versionCode > установленного), сверху главного экрана
+  появляется мягкая аккуратная плашка «✨ Доступне оновлення v... — Оновити» (1 клик поверх
+  благодаря постоянной подписи из v1.1.2, можно закрыть крестиком).
+- В функции «Поділитися» добавлена ссылка на живую веб-визитку дома https://d10-svitlo.st-pt.workers.dev.
+- Сохранены все функции v1.1.2: постоянная подпись APK, 2 линии (Лінія 1 / Лінія 2 — Варіант Б),
+  мягкая палитра «М'яко ★», виджет 4x1 Glass, целые вольты и чистые настройки (4 тумблера).
 """
 
 from __future__ import annotations
@@ -86,8 +89,8 @@ android {
         applicationId = "ua.dnipro.d10svitlo"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.1.2"
+        versionCode = 8
+        versionName = "1.2.0"
     }
 
     signingConfigs {
@@ -222,6 +225,7 @@ FILES["app/src/main/res/values/colors.xml"] = """<?xml version="1.0" encoding="u
     <color name="volt_gray">#6E7C90</color>
     <color name="switch_on">#2E9958</color>
     <color name="switch_off">#94A3B8</color>
+    <color name="update_bg">#192F8F84</color>
 
     <!-- Виджет Glass (светлая тема) -->
     <color name="widget_bg">#EBF6F8FB</color>
@@ -261,6 +265,7 @@ FILES["app/src/main/res/values-night/colors.xml"] = """<?xml version="1.0" encod
     <color name="volt_gray">#8B96A8</color>
     <color name="switch_on">#46B975</color>
     <color name="switch_off">#475569</color>
+    <color name="update_bg">#242D8A80</color>
 
     <!-- Виджет Glass (тёмная тема) -->
     <color name="widget_bg">#E01A2236</color>
@@ -352,6 +357,14 @@ FILES["app/src/main/res/drawable/bg_card.xml"] = """<?xml version="1.0" encoding
     <solid android:color="@color/bg_card" />
     <stroke android:width="1dp" android:color="@color/stroke_card" />
     <corners android:radius="18dp" />
+</shape>
+"""
+
+FILES["app/src/main/res/drawable/bg_update_banner.xml"] = """<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/update_bg" />
+    <stroke android:width="1dp" android:color="@color/mint" />
+    <corners android:radius="16dp" />
 </shape>
 """
 
@@ -750,6 +763,71 @@ FILES["app/src/main/res/layout/activity_main.xml"] = """<?xml version="1.0" enco
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
+
+                    <!-- ПЛАШКА АВТООБНОВЛЕНИЯ (появляется ТОЛЬКО при выходе новой версии APK) -->
+                    <LinearLayout
+                        android:id="@+id/card_update_banner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
+                        android:background="@drawable/bg_update_banner"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="8dp"
+                        android:paddingTop="9dp"
+                        android:paddingBottom="9dp"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="8dp"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:id="@+id/tv_update_title"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="✨ Доступне оновлення"
+                                android:textColor="@color/text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="Оновлюється поверх без видалення"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="10.5sp" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/btn_update_now"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_segment_active"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="12dp"
+                            android:paddingTop="6dp"
+                            android:paddingBottom="6dp"
+                            android:text="Оновити"
+                            android:textColor="@color/brick_text"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btn_update_dismiss"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:padding="6dp"
+                            android:text="✕"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
                     <!-- ВАРИАНТ Б: ПЕРЕКЛЮЧАТЕЛЬ «ЛІНІЯ 1 / ЛІНІЯ 2» (автоскрытие при 1 линии) -->
                     <LinearLayout
@@ -1733,6 +1811,12 @@ data class LineLiveStatus(
     val nextOffStart: String
 )
 
+data class AppReleaseInfo(
+    val versionCode: Int,
+    val versionName: String,
+    val downloadUrl: String
+)
+
 data class DtekState(
     val address: String,
     val queue: String,
@@ -1779,7 +1863,8 @@ data class AppState(
     val serverTs: Long,
     val serverTimeKyiv: String,
     val dtek: DtekState,
-    val voltage: VoltageState
+    val voltage: VoltageState,
+    val appRelease: AppReleaseInfo?
 )
 
 data class DayInterval(
@@ -1808,6 +1893,14 @@ object StateParser {
 
         val dObj = root.optJSONObject("dtek") ?: JSONObject()
         val vObj = root.optJSONObject("voltage") ?: JSONObject()
+        val relObj = root.optJSONObject("app_release")
+
+        val appRelease = relObj?.let {
+            val vc = it.optInt("version_code", 0)
+            val vn = it.optString("version_name", "")
+            val dl = it.optString("download_url", ApiClient.APK_DOWNLOAD_URL)
+            if (vc > 0 && vn.isNotBlank()) AppReleaseInfo(vc, vn, dl) else null
+        }
 
         val histArr = dObj.optJSONArray("history") ?: JSONArray()
         val histList = mutableListOf<HistoryItem>()
@@ -1913,7 +2006,8 @@ object StateParser {
             serverTs = serverTs,
             serverTimeKyiv = serverTimeKyiv,
             dtek = dtek,
-            voltage = voltage
+            voltage = voltage,
+            appRelease = appRelease
         )
     }
 
@@ -2136,6 +2230,10 @@ class Prefs(context: Context) {
         get() = sp.getInt("selected_line_index", 0)
         set(value) = sp.edit().putInt("selected_line_index", value.coerceAtLeast(0)).apply()
 
+    var dismissedUpdateCode: Int
+        get() = sp.getInt("dismissed_update_code", 0)
+        set(value) = sp.edit().putInt("dismissed_update_code", value).apply()
+
     var notifMaster: Boolean
         get() = sp.getBoolean("notif_master", true)
         set(value) = sp.edit().putBoolean("notif_master", value).apply()
@@ -2213,7 +2311,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object ApiClient {
-    const val STATE_URL = "https://d10-svitlo.st-pt.workers.dev/api/state"
+    const val BASE_URL = "https://d10-svitlo.st-pt.workers.dev"
+    const val STATE_URL = "$BASE_URL/api/state"
+    const val APK_DOWNLOAD_URL = "$BASE_URL/download/apk"
 
     fun fetchStateJson(): String {
         val conn = (URL(STATE_URL).openConnection() as HttpURLConnection).apply {
@@ -2221,7 +2321,7 @@ object ApiClient {
             connectTimeout = 12000
             readTimeout = 15000
             useCaches = false
-            setRequestProperty("User-Agent", "D10Svitlo-Android/1.1.2")
+            setRequestProperty("User-Agent", "D10Svitlo-Android/1.2.0")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-cache")
         }
@@ -2734,6 +2834,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -2763,6 +2864,7 @@ class MainActivity : AppCompatActivity() {
     private var selectedTab: String = "home"
     private var isFetching: Boolean = false
 
+    // Шапка и вкладки
     private lateinit var tvQueueBadge: TextView
     private lateinit var btnShare: ImageButton
     private lateinit var btnRefresh: ImageButton
@@ -2773,6 +2875,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navHistoryLabel: TextView
     private lateinit var navSettingsLabel: TextView
 
+    // Плашка автообновления (v1.2.0)
+    private lateinit var cardUpdateBanner: LinearLayout
+    private lateinit var tvUpdateTitle: TextView
+    private lateinit var btnUpdateNow: TextView
+    private lateinit var btnUpdateDismiss: TextView
+
+    // Переключатель 2 линий
     private lateinit var cardLineSwitcher: LinearLayout
     private lateinit var btnLine1: LinearLayout
     private lateinit var dotLine1: View
@@ -2781,6 +2890,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var dotLine2: View
     private lateinit var tvLine2: TextView
 
+    // Статус и вольтаж
     private lateinit var viewStatusBar: View
     private lateinit var viewStatusDot: View
     private lateinit var tvStatusTop: TextView
@@ -2792,11 +2902,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvVoltValue: TextView
     private lateinit var tvVoltHint: TextView
 
+    // Карточка фактов ДТЭК
     private lateinit var cardFact: LinearLayout
     private lateinit var tvFactHeading: TextView
     private lateinit var tvFactReason: TextView
     private lateinit var tvFactEnd: TextView
 
+    // График
     private lateinit var btnDayToday: TextView
     private lateinit var btnDayTomorrow: TextView
     private lateinit var tvSumOn: TextView
@@ -2806,10 +2918,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var timelineContainer: LinearLayout
     private lateinit var tvDtekUpdated: TextView
 
+    // История
     private lateinit var tvHistoryHeader: TextView
     private lateinit var btnClearHistory: TextView
     private lateinit var historyListContainer: LinearLayout
 
+    // Настройки
     private lateinit var swNotifMaster: SwitchCompat
     private lateinit var swWarnGpv: SwitchCompat
     private lateinit var swWarnVoltage: SwitchCompat
@@ -2870,6 +2984,11 @@ class MainActivity : AppCompatActivity() {
         navHistoryLabel = findViewById(R.id.nav_history_label)
         navSettingsLabel = findViewById(R.id.nav_settings_label)
 
+        cardUpdateBanner = findViewById(R.id.card_update_banner)
+        tvUpdateTitle = findViewById(R.id.tv_update_title)
+        btnUpdateNow = findViewById(R.id.btn_update_now)
+        btnUpdateDismiss = findViewById(R.id.btn_update_dismiss)
+
         cardLineSwitcher = findViewById(R.id.card_line_switcher)
         btnLine1 = findViewById(R.id.btn_line_1)
         dotLine1 = findViewById(R.id.dot_line_1)
@@ -2927,6 +3046,23 @@ class MainActivity : AppCompatActivity() {
 
         btnShare.setOnClickListener { shareCurrentStatus() }
 
+        btnUpdateNow.setOnClickListener {
+            val rel = currentState?.appRelease
+            val url = rel?.downloadUrl?.takeIf { it.isNotBlank() } ?: ApiClient.APK_DOWNLOAD_URL
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Не вдалося відкрити посилання оновлення", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        btnUpdateDismiss.setOnClickListener {
+            currentState?.appRelease?.let { rel ->
+                prefs.dismissedUpdateCode = rel.versionCode
+            }
+            cardUpdateBanner.visibility = View.GONE
+        }
+
         btnLine1.setOnClickListener { selectPowerLine(0) }
         btnLine2.setOnClickListener { selectPowerLine(1) }
 
@@ -2964,6 +3100,35 @@ class MainActivity : AppCompatActivity() {
                 prefs.quietEndMinutes = newMins
                 tvQuietEnd.text = prefs.formatMinutes(newMins)
             }
+        }
+    }
+
+    private fun getInstalledVersionCode(): Int {
+        return try {
+            val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pInfo.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                pInfo.versionCode
+            }
+        } catch (_: Exception) {
+            8
+        }
+    }
+
+    private fun renderUpdateBanner(rel: AppReleaseInfo?) {
+        val installedCode = getInstalledVersionCode()
+        if (rel != null && rel.versionCode > installedCode && rel.versionCode != prefs.dismissedUpdateCode) {
+            tvUpdateTitle.text = "✨ Доступне оновлення v${rel.versionName}"
+            cardUpdateBanner.visibility = View.VISIBLE
+        } else {
+            cardUpdateBanner.visibility = View.GONE
         }
     }
 
@@ -3155,6 +3320,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderState(state: AppState) {
+        renderUpdateBanner(state.appRelease)
+
         val d = state.dtek
         val v = state.voltage
         val safeIdx = if (d.lines.isEmpty()) 0 else prefs.selectedLineIndex.coerceIn(0, d.lines.lastIndex)
@@ -3529,11 +3696,12 @@ class MainActivity : AppCompatActivity() {
                 sb.append("🟢 Статус: Світло є\\n")
             }
             sb.append("🔌 Напруга вдома: ${v.display}\\n")
-            sb.append("📅 Сьогодні (${ScheduleHelper.formatShortDay(d.todayKey)}): ${ScheduleHelper.formatOffIntervalsShort(line.scheduleToday)}")
+            sb.append("📅 Сьогодні (${ScheduleHelper.formatShortDay(d.todayKey)}): ${ScheduleHelper.formatOffIntervalsShort(line.scheduleToday)}\\n")
             if (line.scheduleTomorrow.size == 48) {
-                sb.append("\\n📅 Завтра (${ScheduleHelper.formatShortDay(d.tomorrowKey)}): ${ScheduleHelper.formatOffIntervalsShort(line.scheduleTomorrow)}")
+                sb.append("📅 Завтра (${ScheduleHelper.formatShortDay(d.tomorrowKey)}): ${ScheduleHelper.formatOffIntervalsShort(line.scheduleTomorrow)}\\n")
             }
         }
+        sb.append("🌐 Сайт і додаток: ${ApiClient.BASE_URL}")
 
         val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -3554,7 +3722,7 @@ def main() -> None:
         target = BASE_DIR / rel_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8", newline="\n")
-    print(f"[D10 Svitlo] Успешно сгенерирован Android-проект v1.1.2 (versionCode = 7): {len(FILES)} файлов в {BASE_DIR}")
+    print(f"[D10 Svitlo] Успешно сгенерирован Android-проект v1.2.0 (versionCode = 8): {len(FILES)} файлов в {BASE_DIR}")
 
 
 if __name__ == "__main__":
