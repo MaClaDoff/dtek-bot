@@ -2,17 +2,17 @@
   "address": "м. Дніпро, пров. Добровольців, 10",
   "queue": "GPV17.1",
   "queue_label": "Черга 17.1",
-  "is_outage": true,
-  "outage_type": "emergency",
-  "status_title": "Екстрене відключення",
-  "reason": "Аварійні ремонтні роботи",
-  "time_start": "06:04 25.12.2026",
-  "time_end": "10:02 25.12.2026",
-  "fact_text": "Аварійні ремонтні роботи • початок: 06:04 25.12.2026 • до: 10:02 25.12.2026",
+  "is_outage": false,
+  "outage_type": "none",
+  "status_title": "Світло є",
+  "reason": "",
+  "time_start": "",
+  "time_end": "",
+  "fact_text": "",
   "source": "dtek_ajax",
-  "checked_at": "25.12 09:48",
-  "checked_ts": 1798184931214,
-  "dtek_update_fact": "25.12.2026 09:05",
+  "checked_at": "25.12 10:03",
+  "checked_ts": 1798185833872,
+  "dtek_update_fact": "25.12.2026 10:01",
   "today_key": "2026-12-25",
   "tomorrow_key": "2026-12-26",
   "schedule_today": [
@@ -126,6 +126,13 @@
     }
   ],
   "history": [
+    {
+      "ts": 1798185833872,
+      "time_str": "25.12 10:03",
+      "type": "restored",
+      "title": "Відключення завершено",
+      "details": "За даними ДТЕК світло відновлено"
+    },
     {
       "ts": 1798173223351,
       "time_str": "25.12 06:33",
