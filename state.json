@@ -10,9 +10,9 @@
   "time_end": "",
   "fact_text": "",
   "source": "dtek_ajax",
-  "checked_at": "26.12 09:01",
-  "checked_ts": 1798268467494,
-  "dtek_update_fact": "26.12.2026 08:40",
+  "checked_at": "26.12 09:30",
+  "checked_ts": 1798270253160,
+  "dtek_update_fact": "26.12.2026 09:04",
   "today_key": "2026-12-26",
   "tomorrow_key": "2026-12-27",
   "schedule_today": [
@@ -57,13 +57,13 @@
     "yes",
     "yes",
     "yes",
-    "no",
-    "no",
-    "no",
-    "no",
-    "no",
-    "no",
-    "no"
+    "yes",
+    "yes",
+    "yes",
+    "yes",
+    "yes",
+    "yes",
+    "yes"
   ],
   "schedule_tomorrow": [],
   "lines": [
@@ -114,13 +114,13 @@
         "yes",
         "yes",
         "yes",
-        "no",
-        "no",
-        "no",
-        "no",
-        "no",
-        "no",
-        "no"
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes",
+        "yes"
       ],
       "schedule_tomorrow": []
     },
@@ -157,8 +157,8 @@
         "yes",
         "yes",
         "yes",
-        "no",
-        "no",
+        "yes",
+        "yes",
         "no",
         "no",
         "no",
@@ -183,6 +183,13 @@
     }
   ],
   "history": [
+    {
+      "ts": 1798270253160,
+      "time_str": "26.12 09:30",
+      "type": "schedule",
+      "title": "Оновлено графік на сьогодні",
+      "details": "Лінія 1: відключень не заплановано | Лінія 2: 14:30–17:30"
+    },
     {
       "ts": 1798268467494,
       "time_str": "26.12 09:01",
@@ -315,13 +322,6 @@
       "type": "restored",
       "title": "Відключення завершено",
       "details": "За даними ДТЕК світло відновлено"
-    },
-    {
-      "ts": 1798085025664,
-      "time_str": "24.12 06:03",
-      "type": "emergency",
-      "title": "Екстрене відключення",
-      "details": "Аварійні ремонтні роботи • початок: 05:45 24.12.2026 • до: 09:42 24.12.2026"
     }
   ]
 }
