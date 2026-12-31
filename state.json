@@ -2,16 +2,16 @@
   "address": "м. Дніпро, пров. Добровольців, 10",
   "queue": "GPV17.1",
   "queue_label": "2 лінії",
-  "is_outage": true,
-  "outage_type": "gpv",
-  "status_title": "Планове відключення (ГПВ)",
-  "reason": "За графіком ГПВ (резервне джерело)",
-  "time_start": "00:00",
-  "time_end": "02:30",
-  "fact_text": "За графіком ГПВ • 00:00–02:30",
+  "is_outage": false,
+  "outage_type": "none",
+  "status_title": "Світло є",
+  "reason": "",
+  "time_start": "",
+  "time_end": "",
+  "fact_text": "",
   "source": "mirror",
-  "checked_at": "31.12 02:15",
-  "checked_ts": 1798676156621,
+  "checked_at": "31.12 02:30",
+  "checked_ts": 1798677051581,
   "dtek_update_fact": "",
   "today_key": "2026-12-31",
   "tomorrow_key": "2027-01-01",
@@ -184,6 +184,13 @@
   ],
   "history": [
     {
+      "ts": 1798677051581,
+      "time_str": "31.12 02:30",
+      "type": "restored",
+      "title": "Відключення завершено",
+      "details": "За даними ДТЕК світло відновлено"
+    },
+    {
       "ts": 1798669873812,
       "time_str": "31.12 00:31",
       "type": "gpv",
@@ -315,13 +322,6 @@
       "type": "restored",
       "title": "Відключення завершено",
       "details": "За даними ДТЕК світло відновлено"
-    },
-    {
-      "ts": 1798311655597,
-      "time_str": "26.12 21:00",
-      "type": "emergency",
-      "title": "Екстрене відключення",
-      "details": "Аварійні ремонтні роботи • початок: 20:05 26.12.2026 • до: 00:05 27.12.2026"
     }
   ]
 }
