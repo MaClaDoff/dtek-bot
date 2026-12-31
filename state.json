@@ -2,16 +2,16 @@
   "address": "м. Дніпро, пров. Добровольців, 10",
   "queue": "GPV17.1",
   "queue_label": "2 лінії",
-  "is_outage": false,
-  "outage_type": "none",
-  "status_title": "Світло є",
-  "reason": "",
-  "time_start": "",
-  "time_end": "",
-  "fact_text": "",
+  "is_outage": true,
+  "outage_type": "gpv",
+  "status_title": "Планове відключення (ГПВ)",
+  "reason": "За графіком ГПВ (резервне джерело)",
+  "time_start": "16:00",
+  "time_end": "23:30",
+  "fact_text": "За графіком ГПВ • 16:00–23:30",
   "source": "mirror",
-  "checked_at": "31.12 15:46",
-  "checked_ts": 1798724765594,
+  "checked_at": "31.12 16:00",
+  "checked_ts": 1798725645325,
   "dtek_update_fact": "",
   "today_key": "2026-12-31",
   "tomorrow_key": "2027-01-01",
@@ -56,13 +56,13 @@
     "no",
     "no",
     "no",
-    "yes",
-    "yes",
-    "yes",
-    "yes",
-    "yes",
-    "yes",
-    "yes",
+    "no",
+    "no",
+    "no",
+    "no",
+    "no",
+    "no",
+    "no",
     "yes"
   ],
   "schedule_tomorrow": [],
@@ -113,13 +113,13 @@
         "no",
         "no",
         "no",
-        "yes",
-        "yes",
-        "yes",
-        "yes",
-        "yes",
-        "yes",
-        "yes",
+        "no",
+        "no",
+        "no",
+        "no",
+        "no",
+        "no",
+        "no",
         "yes"
       ],
       "schedule_tomorrow": []
@@ -161,8 +161,8 @@
         "yes",
         "yes",
         "yes",
-        "yes",
-        "yes",
+        "no",
+        "no",
         "yes",
         "yes",
         "yes",
@@ -177,12 +177,26 @@
         "no",
         "no",
         "no",
-        "yes"
+        "no"
       ],
       "schedule_tomorrow": []
     }
   ],
   "history": [
+    {
+      "ts": 1798725645325,
+      "time_str": "31.12 16:00",
+      "type": "gpv",
+      "title": "Планове відключення (ГПВ)",
+      "details": "За графіком ГПВ • 16:00–23:30"
+    },
+    {
+      "ts": 1798725645325,
+      "time_str": "31.12 16:00",
+      "type": "schedule",
+      "title": "Оновлено графік на сьогодні",
+      "details": "Лінія 1: 00:00–02:30, 05:30–09:30, 16:00–23:30 | Лінія 2: 00:00–06:00, 09:00–13:00, 15:30–16:30, 19:30–24:00"
+    },
     {
       "ts": 1798702260523,
       "time_str": "31.12 09:31",
@@ -308,20 +322,6 @@
       "type": "schedule",
       "title": "Графік на завтра",
       "details": "Лінія 1: 22:00–24:00 | Лінія 2: 06:00–08:30, 15:00–19:00"
-    },
-    {
-      "ts": 1798475455129,
-      "time_str": "28.12 18:30",
-      "type": "restored",
-      "title": "Відключення завершено",
-      "details": "За даними ДТЕК світло відновлено"
-    },
-    {
-      "ts": 1798463126100,
-      "time_str": "28.12 15:05",
-      "type": "emergency",
-      "title": "Екстрене відключення",
-      "details": "Аварійні ремонтні роботи • початок: 14:31 28.12.2026 • до: 18:29 28.12.2026"
     }
   ]
 }
